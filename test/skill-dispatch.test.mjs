@@ -11,11 +11,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  CAPABILITIES_NAME,
   POLISH_SKILL_NAME,
   SKILL_NAME,
   SKILL_VERSION,
   STYLE_SKILL_NAME,
   agentSkillLink,
+  capabilitiesDir,
   channelNote,
   cliPath,
   drawRequestText,
@@ -59,6 +61,7 @@ test("路径：三段绝对路径都从插件目录长出来，正斜杠无尾�
   assert.equal(drawSkillDir(LOCAL), "/ws/data/plugins/siyuan-excali-studio/script/" + SKILL_NAME);
   assert.equal(styleSkillDir(LOCAL), "/ws/data/plugins/siyuan-excali-studio/script/" + STYLE_SKILL_NAME);
   assert.equal(polishSkillDir(LOCAL), "/ws/data/plugins/siyuan-excali-studio/script/" + POLISH_SKILL_NAME);
+  assert.equal(capabilitiesDir(LOCAL), "/ws/data/plugins/siyuan-excali-studio/script/" + CAPABILITIES_NAME);
   assert.equal(cliPath(LOCAL), "/ws/data/plugins/siyuan-excali-studio/scripts/excali-board.mjs");
   assert.equal(
     drawSkillDir({ pluginDir: "/ws/data/plugins/p/", hasCli: true }),
@@ -92,6 +95,8 @@ test("拿不到宿主路径：回落占位符，不吐出 /script/ 这种半截�
 
 test("提示词：绝对路径当场填满，占位符一个不留；顺序是「读什么 → 用什么跑 → 怎么统一风格 → 怎么打磨」", () => {
   const p = promptText(LOCAL);
+  assert.ok(p.includes(capabilitiesDir(LOCAL) + "/CAPABILITIES.md"), "能力总览是唯一必读入口");
+  assert.ok(p.indexOf(capabilitiesDir(LOCAL)) < p.indexOf(drawSkillDir(LOCAL)), "先读能力总览再读绘画技能");
   assert.ok(p.includes(drawSkillDir(LOCAL) + "/SKILL.md"), "技能文件绝对路径");
   assert.ok(p.includes(styleSkillDir(LOCAL) + "/SKILL.md"), "风格技能绝对路径");
   assert.ok(p.includes(polishSkillDir(LOCAL) + "/SKILL.md"), "打磨技能绝对路径");
@@ -211,6 +216,20 @@ test("内置风格包：卡片元数据与磁盘文件对得上（别给出死�
   assert.ok(existsSync(resolve(ROOT, "script/excali-style/SKILL.md")));
 });
 
+test("能力总览：必读入口 + 四份速查 + 两份配方齐全，SKILL.md 都指向它", () => {
+  const CAP = "script/excali-capabilities";
+  for (const rel of [
+    "CAPABILITIES.md", "fonts.md", "api.md", "scene.md", "pitfalls.md",
+    "recipes/recipe-9grid/README.md", "recipes/recipe-9grid/make-9grid.mjs",
+    "recipes/recipe-citymap/README.md", "recipes/recipe-citymap/generate-city-map.mjs",
+  ]) {
+    assert.ok(existsSync(resolve(ROOT, CAP, rel)), "缺能力说明包文件：" + rel);
+  }
+  for (const md of [SKILL_MD, STYLE_MD, POLISH_MD]) {
+    assert.ok(md.includes("excali-capabilities/CAPABILITIES.md"), "技能要指向能力总览入口");
+  }
+});
+
 test("打磨技能：frontmatter 合规，体检 / 渲染脚本随包，且不依赖插件源码", () => {
   const m = POLISH_MD.match(/^---\n([\s\S]*?)\n---/);
   assert.ok(m, "打磨 SKILL.md 要有 frontmatter");
@@ -237,6 +256,7 @@ test("打包：excali-draw 必须进包，scripts/（CLI 源码）不进包", ()
   assert.ok(dirs.includes("script/excali-draw"), "集市用户也要拿到绘画技能，哪怕没有 CLI");
   assert.ok(dirs.includes("script/excali-style"));
   assert.ok(dirs.includes("script/excali-polish"), "打磨技能也要随包，面板给的路径才不落空");
+  assert.ok(dirs.includes("script/excali-capabilities"), "能力总览随包，集市用户才不用读源码");
   assert.equal(dirs.some((d) => d === "scripts" || d.startsWith("scripts/")), false, "CLI 源码不进包");
 });
 

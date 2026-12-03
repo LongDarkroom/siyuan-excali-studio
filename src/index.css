@@ -2477,12 +2477,22 @@ html[data-theme-mode="dark"] .exs-changelog-dialog {
   padding: 0;
 }
 
+/* 2026-11-25：右键菜单改为**紧凑档**，与 ☰ 下拉的 C 档（行 36 / 字 15）分家。
+   理由（在 1440×900 实测）：画布右键菜单是 23 项 + 11 条分隔线的长列表，
+   按 C 档排出来是 298×989——比视口高 141px，底部的「锁定」等项直接被切在屏外，
+   既「太大」又不可用。长上下文菜单要密度优先：macOS 原生菜单是 13px 字 / 22px 行。
+   紧凑档 → 行 26 / 字 13 / 容器 4；实测总高约 690，常规窗口一屏放得下。
+   ☰ 下拉不跟着改：它是 6~8 项的目的型菜单，C 档的呼吸感是对的。 */
+/* 兜底：菜单项再增长（vendor 升级加项）也不会被切掉，超出部分在菜单内滚动 */
 .exs-root .excalidraw .context-menu {
-  min-width: min(15rem, 80vw);
+  min-width: min(12.5rem, 80vw);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
-  padding: 8px;
+  padding: 4px;
   border: 0.5px solid var(--exs-menu-border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--exs-menu-solid);
   box-shadow: var(--exs-menu-shadow);
   color: var(--exs-text);
@@ -2493,13 +2503,13 @@ html[data-theme-mode="dark"] .exs-changelog-dialog {
 
 .exs-root .excalidraw .context-menu-item {
   min-width: 0;
-  height: 36px;
-  padding: 0 10px 0 12px;
-  border-radius: 8px;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border-radius: 6px;
   background-color: transparent;
   color: var(--exs-text);
   font-family: var(--exs-font-ui);
-  font-size: 15px;
+  font-size: 13px;
   /* 2026-11-08：字重回到常规 400，只保留字距 0 与抽屉统一；500 读着发沉 */
   font-weight: 400;
   letter-spacing: 0;
@@ -2507,14 +2517,14 @@ html[data-theme-mode="dark"] .exs-changelog-dialog {
 }
 
 .exs-root .excalidraw .context-menu-item .context-menu-item__label {
-  margin-inline-end: 18px;
+  margin-inline-end: 14px;
 }
 
 .exs-root .excalidraw .context-menu-item .context-menu-item__shortcut {
   opacity: 1;
   color: var(--exs-text-secondary);
   font-family: var(--exs-font-ui);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
@@ -2535,16 +2545,16 @@ html[data-theme-mode="dark"] .exs-changelog-dialog {
 }
 
 .exs-root .excalidraw .context-menu-item.checkmark {
-  padding-left: 28px;
+  padding-left: 24px;
 }
 
 .exs-root .excalidraw .context-menu-item.checkmark::before {
   top: 50%;
-  left: 11px;
+  left: 9px;
   margin: 0;
   transform: translateY(-52%);
   color: var(--exs-accent);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -2562,7 +2572,7 @@ html[data-theme-mode="dark"] .exs-changelog-dialog {
 }
 
 .exs-root .excalidraw .context-menu-item-separator {
-  margin: 6px 12px;
+  margin: 3px 8px;
   border: none;
   border-top: 0.5px solid var(--exs-separator);
 }

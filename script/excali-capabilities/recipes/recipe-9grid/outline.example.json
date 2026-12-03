@@ -1,0 +1,199 @@
+{
+  "title": "Harness Memory Subsystem",
+  "subtitle": "Agent 长期记忆系统设计：从记忆准入、存储、检索到整合、遗忘与安全治理",
+  "columns": 3,
+  "width": 2580,
+  "cellHeight": 560,
+  "cells": [
+    {
+      "no": 1,
+      "title": "记忆准入",
+      "en": "Memory Admission",
+      "nodes": [
+        { "id": "a", "t": "历史会话", "role": "neutral", "x": 20, "y": 150, "w": 108, "h": 46, "fs": 15 },
+        { "id": "b", "t": "任务执行", "role": "neutral", "x": 20, "y": 232, "w": 108, "h": 46, "fs": 15 },
+        { "id": "c", "t": "工具记录", "role": "neutral", "x": 20, "y": 314, "w": 108, "h": 46, "fs": 15 },
+        { "id": "llm", "t": "LLM", "s": "结构化提取", "role": "blue", "x": 168, "y": 228, "w": 112, "h": 58, "fs": 17 },
+        { "id": "o1", "t": "用户偏好", "role": "green", "x": 320, "y": 120, "w": 104, "h": 38, "fs": 14 },
+        { "id": "o2", "t": "历史决策", "role": "green", "x": 320, "y": 178, "w": 104, "h": 38, "fs": 14 },
+        { "id": "o3", "t": "领域知识", "role": "green", "x": 320, "y": 236, "w": 104, "h": 38, "fs": 14 },
+        { "id": "o4", "t": "执行经验", "role": "green", "x": 320, "y": 294, "w": 104, "h": 38, "fs": 14 },
+        { "id": "o5", "t": "候选记忆", "s": "待验证", "role": "yellow", "x": 320, "y": 352, "w": 104, "h": 46, "fs": 14, "subFs": 11, "dashed": true }
+      ],
+      "edges": [
+        { "from": "a", "to": "llm" }, { "from": "b", "to": "llm" }, { "from": "c", "to": "llm" },
+        { "from": "llm", "to": "o1" }, { "from": "llm", "to": "o2" }, { "from": "llm", "to": "o3" }, { "from": "llm", "to": "o4" }, { "from": "llm", "to": "o5" }
+      ],
+      "notes": ["价值、范围、证据质量筛选", "区分陈述 / 观察 / 推断", "记录原始来源及类别", "敏感信息过滤", "留存授权与跨会话用途授权分离"],
+      "notesX": 452, "notesW": 168, "noteFs": 14
+    },
+    {
+      "no": 2,
+      "title": "分层记忆",
+      "en": "Hierarchical Memory",
+      "nodes": [
+        { "id": "l0", "t": "L0 核心记忆", "s": "常驻", "role": "blue", "x": 20, "y": 108, "w": 128, "h": 58, "fs": 15 },
+        { "id": "l0d", "shape": "note", "role": "blue", "x": 186, "y": 108, "w": 200, "h": 58, "lines": ["· 核心事实、用户偏好", "· 导航索引"], "subFs": 14 },
+        { "id": "l1", "t": "L1 结构化记忆", "s": "按需检索", "role": "green", "x": 20, "y": 208, "w": 128, "h": 58, "fs": 15 },
+        { "id": "l1d", "shape": "note", "role": "green", "x": 186, "y": 208, "w": 200, "h": 58, "lines": ["· 事实知识、领域知识", "· 任务经验"], "subFs": 14 },
+        { "id": "l2", "t": "L2 原始记录", "s": "证据回溯", "role": "purple", "x": 20, "y": 308, "w": 128, "h": 58, "fs": 15 },
+        { "id": "l2d", "shape": "note", "role": "purple", "x": 186, "y": 308, "w": 200, "h": 58, "lines": ["· 原始会话、工具调用", "· 执行日志"], "subFs": 14 }
+      ],
+      "edges": [
+        { "from": "l0", "to": "l0d" }, { "from": "l1", "to": "l1d" }, { "from": "l2", "to": "l2d" }
+      ],
+      "notes": ["渐进式披露", "新会话默认加载 L0", "核心记忆设置固定 Token 预算", "层级决定加载方式，不代表可信程度"],
+      "notesX": 412, "notesW": 208, "noteFs": 15
+    },
+    {
+      "no": 3,
+      "title": "双路径写入",
+      "en": "Dual-path Writing",
+      "nodes": [
+        { "id": "u", "t": "用户明确操作", "s": "保存 / 更正 / 删除", "role": "neutral", "x": 20, "y": 118, "w": 150, "h": 62, "fs": 15 },
+        { "id": "sync", "t": "同步提交", "s": "事务 / 幂等 / 乐观锁", "role": "blue", "x": 210, "y": 118, "w": 158, "h": 62, "fs": 15 },
+        { "id": "g", "t": "普通会话", "s": "已授权跨会话记忆", "role": "neutral", "x": 20, "y": 240, "w": 150, "h": 62, "fs": 15 },
+        { "id": "async", "t": "异步提取", "s": "Memory Worker", "role": "blue", "x": 210, "y": 240, "w": 158, "h": 62, "fs": 15 },
+        { "id": "db", "shape": "db", "t": "SQLite", "s": "权威数据源", "role": "orange", "x": 410, "y": 168, "w": 150, "h": 96, "fs": 17, "subFs": 13 }
+      ],
+      "edges": [
+        { "from": "u", "to": "sync" }, { "from": "sync", "to": "db" },
+        { "from": "g", "to": "async" }, { "from": "async", "to": "db" }
+      ],
+      "hint": "Frozen Snapshot：持久化与 Prompt 更新分离；提交后可立即读取；全文 / 向量索引最终一致（延迟可见，旧版本不再返回）",
+      "notesX": 590, "notesW": 0, "noteFs": 14
+    },
+    {
+      "no": 4,
+      "title": "主动记忆检索",
+      "en": "Active Memory Retrieval",
+      "nodes": [
+        { "id": "q", "t": "检索请求", "s": "Agent", "role": "purple", "x": 20, "y": 178, "w": 100, "h": 54, "fs": 14 },
+        { "id": "auth", "t": "授权约束", "s": "权限 / 作用域 / 用途授权", "role": "yellow", "x": 152, "y": 164, "w": 120, "h": 82, "fs": 14, "subFs": 11 },
+        { "id": "bm25", "t": "BM25 (FTS5)", "s": "关键词检索", "role": "blue", "x": 306, "y": 118, "w": 128, "h": 54, "fs": 14 },
+        { "id": "emb", "t": "Embedding", "s": "向量检索", "role": "blue", "x": 306, "y": 238, "w": 128, "h": 54, "fs": 14 },
+        { "id": "rrf", "t": "RRF", "s": "融合排序", "role": "purple", "x": 470, "y": 178, "w": 92, "h": 54, "fs": 14 },
+        { "id": "cand", "t": "候选记忆", "s": "带版本 / 证据 / 权限", "role": "green", "x": 596, "y": 168, "w": 128, "h": 74, "fs": 14, "subFs": 11 }
+      ],
+      "edges": [
+        { "from": "q", "to": "auth" },
+        { "from": "auth", "to": "bm25" }, { "from": "auth", "to": "emb" },
+        { "from": "bm25", "to": "rrf" }, { "from": "emb", "to": "rrf" },
+        { "from": "rrf", "to": "cand" }
+      ],
+      "notes": [
+        "授权前置参与 Top-K 召回（非检索后过滤）",
+        "提供 memory_search / memory_read / session_search",
+        "结合适用条件、查询时间、证据质量和版本状态判断是否使用"
+      ],
+      "notesBox": true, "notesBoxH": 120, "noteFs": 15
+    },
+    {
+      "no": 5,
+      "title": "后台记忆整合",
+      "en": "Dreaming",
+      "nodes": [
+        { "id": "evt", "t": "变更事件", "s": "新增 / 更新 / 删除", "role": "neutral", "x": 20, "y": 188, "w": 120, "h": 62, "fs": 14 },
+        { "id": "queue", "t": "任务队列", "s": "SQLite", "role": "yellow", "x": 172, "y": 188, "w": 112, "h": 62, "fs": 14 },
+        { "id": "mw", "shape": "group", "t": "Memory Worker", "role": "blue", "x": 320, "y": 118, "w": 218, "h": 204, "fs": 16,
+          "items": [
+            { "t": "Consolidation  合并整理", "role": "green", "h": 34 },
+            { "t": "Reflection  回溯修正", "role": "green", "h": 34 },
+            { "t": "Promotion  晋升核心层", "role": "green", "h": 34 },
+            { "t": "Demotion  降级迁出", "role": "green", "h": 34 }
+          ]
+        }
+      ],
+      "edges": [
+        { "from": "evt", "to": "queue" }, { "from": "queue", "to": "mw" }
+      ],
+      "notes": ["持久化队列", "增量游标", "事务提交", "失败重试", "保留来源与派生关系", "防止召回反馈环"],
+      "notesX": 566, "notesW": 172, "noteFs": 14
+    },
+    {
+      "no": 6,
+      "title": "时序记忆与遗忘",
+      "en": "Temporal Memory & Forgetting",
+      "nodes": [
+        { "id": "bi", "shape": "group", "t": "双时态模型", "role": "yellow", "x": 20, "y": 128, "w": 176, "h": 210, "fs": 15,
+          "items": [
+            { "t": "Valid Time\n事实有效时间", "role": "blue", "h": 48, "fs": 12 },
+            { "t": "Transaction Time\n系统记录时间", "role": "purple", "h": 48, "fs": 12 }
+          ]
+        },
+        { "id": "t1", "t": "版本演进", "s": "supersedes", "role": "green", "x": 210, "y": 122, "w": 176, "h": 46, "fs": 14 },
+        { "id": "t2", "t": "权重衰减", "s": "Decay", "role": "green", "x": 210, "y": 186, "w": 176, "h": 46, "fs": 14 },
+        { "id": "t3", "t": "事实失效", "s": "Invalidation", "role": "green", "x": 210, "y": 250, "w": 176, "h": 46, "fs": 14 },
+        { "id": "t4", "t": "删除", "s": "Tombstone", "role": "pink", "x": 210, "y": 314, "w": 176, "h": 46, "fs": 14 }
+      ],
+      "edges": [
+        { "from": "bi", "to": "t1", "bend": -10 }, { "from": "bi", "to": "t2" },
+        { "from": "bi", "to": "t3", "bend": 10 }, { "from": "bi", "to": "t4", "bend": 18 }
+      ],
+      "notes": ["支持当前 / 历史事实", "事实版本按查询时点选择", "权限与删除状态以当前读取为准", "删除关联原始证据及派生", "任务在提取和写入时均校验删除状态", "同一事务中完成，避免已删除记忆被重新生成"],
+      "notesX": 414, "notesW": 210, "noteFs": 14
+    },
+    {
+      "no": 7,
+      "title": "记忆隔离与安全治理",
+      "en": "Memory Scoping & Governance",
+      "nodes": [
+        { "id": "user", "t": "User", "role": "neutral", "x": 20, "y": 122, "w": 92, "h": 38, "fs": 14 },
+        { "id": "agent", "t": "Agent", "role": "neutral", "x": 20, "y": 182, "w": 92, "h": 38, "fs": 14 },
+        { "id": "proj", "t": "Project", "role": "neutral", "x": 20, "y": 242, "w": 92, "h": 38, "fs": 14 },
+        { "id": "team", "t": "Team", "role": "neutral", "x": 20, "y": 302, "w": 92, "h": 38, "fs": 14 },
+        { "id": "scope", "t": "组合式", "s": "访问控制 (RBAC + Scope)", "role": "blue", "x": 152, "y": 196, "w": 132, "h": 76, "fs": 14, "subFs": 11 },
+        { "id": "g1", "t": "写入", "role": "green", "x": 326, "y": 104, "w": 110, "h": 36, "fs": 14 },
+        { "id": "g2", "t": "检索", "role": "green", "x": 326, "y": 154, "w": 110, "h": 36, "fs": 14 },
+        { "id": "g3", "t": "上下文注入", "role": "green", "x": 326, "y": 204, "w": 110, "h": 36, "fs": 14 },
+        { "id": "g4", "t": "后台整理", "role": "green", "x": 326, "y": 254, "w": 110, "h": 36, "fs": 14 },
+        { "id": "g5", "t": "派生数据访问", "role": "green", "x": 326, "y": 304, "w": 110, "h": 36, "fs": 14 }
+      ],
+      "edges": [
+        { "from": "user", "to": "scope" }, { "from": "agent", "to": "scope" },
+        { "from": "proj", "to": "scope" }, { "from": "team", "to": "scope" },
+        { "from": "scope", "to": "g1" }, { "from": "scope", "to": "g2" }, { "from": "scope", "to": "g3" },
+        { "from": "scope", "to": "g4" }, { "from": "scope", "to": "g5" }
+      ],
+      "notes": ["Harness 统一执行权限与用途授权检查", "删除 / 撤权同步使上下文快照与文件视图失效", "事实可信度与指令执行权限分离", "降低 Prompt Injection 导致的持久化记忆污染风险"],
+      "notesX": 462, "notesW": 176, "noteFs": 13
+    },
+    {
+      "no": 8,
+      "title": "程序性记忆",
+      "en": "Procedural Memory",
+      "nodes": [
+        { "id": "exp", "t": "执行经验", "s": "Reflection", "role": "neutral", "x": 20, "y": 200, "w": 112, "h": 60, "fs": 14 },
+        { "id": "skills", "t": "Skills", "s": "可复用方法", "role": "blue", "x": 166, "y": 200, "w": 112, "h": 60, "fs": 14 },
+        { "id": "git", "t": "Git", "s": "文件与版本历史", "role": "pink", "x": 318, "y": 130, "w": 160, "h": 62, "fs": 15 },
+        { "id": "sqlite", "t": "SQLite", "s": "生效版本 / 启用状态 / 作用域 / 授权", "role": "yellow", "x": 318, "y": 228, "w": 160, "h": 78, "fs": 15, "subFs": 11 }
+      ],
+      "edges": [
+        { "from": "exp", "to": "skills" }, { "from": "skills", "to": "git" }, { "from": "skills", "to": "sqlite" }
+      ],
+      "notes": ["按 Agent Skills 规范组织 SKILL.md、脚本等", "Git 管理可审查的 Skill 文件及版本", "SQLite 维护生效版本与启用状态", "按需加载（渐进式披露）", "Git 变更不直接改变当前生效的 Skill 版本"],
+      "notesX": 502, "notesW": 164, "noteFs": 14
+    },
+    {
+      "no": 9,
+      "title": "存储架构",
+      "en": "Storage Architecture",
+      "nodes": [
+        { "id": "md", "t": "Markdown", "s": "可重建视图", "role": "purple", "x": 20, "y": 104, "w": 132, "h": 52, "fs": 14 },
+        { "id": "fts", "t": "FTS5", "s": "全文检索 / BM25", "role": "purple", "x": 180, "y": 104, "w": 140, "h": 52, "fs": 14 },
+        { "id": "vec", "t": "sqlite-vec", "s": "向量检索", "role": "purple", "x": 348, "y": 104, "w": 132, "h": 52, "fs": 14 },
+        { "id": "git", "t": "Git", "s": "Skill 文件 / 版本", "role": "blue", "x": 20, "y": 248, "w": 124, "h": 62, "fs": 14 },
+        { "id": "db", "shape": "db", "t": "SQLite", "s": "唯一权威数据源", "role": "orange", "x": 196, "y": 232, "w": 160, "h": 94, "fs": 16, "subFs": 12 },
+        { "id": "queue", "t": "任务队列", "s": "SQLite", "role": "yellow", "x": 410, "y": 248, "w": 124, "h": 62, "fs": 14 },
+        { "id": "harness", "t": "Harness（记忆生命周期管理）", "role": "green", "x": 180, "y": 390, "w": 220, "h": 50, "fs": 15 }
+      ],
+      "edges": [
+        { "from": "md", "to": "db", "dir": "v", "bend": -20 }, { "from": "fts", "to": "db", "dir": "v" }, { "from": "vec", "to": "db", "dir": "v", "bend": 20 },
+        { "from": "git", "to": "db", "both": true }, { "from": "db", "to": "queue", "both": true },
+        { "from": "db", "to": "harness", "dir": "v" }
+      ],
+      "notes": ["统一写入 SQLite", "派生视图异步更新，允许最终一致", "读取前校验版本、删除状态与访问授权", "删除 / 撤权 / 授权变更在新读取中立即生效", "基于 SQLite 即可实现存储、检索与任务调度"],
+      "notesX": 560, "notesW": 170, "noteFs": 14
+    }
+  ]
+}

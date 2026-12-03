@@ -23,6 +23,8 @@ import {
 const VENDOR_SNIPPET = [
   'Ie={Virgil:1,Helvetica:2,Cascadia:3,Excalifont:5,Nunito:6,"Lilita One":7,"Comic Shanns":8,"Liberation Sans":9},',
   'Un={[Mn]:100,[Tn]:1e3},',
+  // 回退链：只有 Excalifont 挂 Xiaolai（补丁要往里并 103~106）
+  'bo=e=>{switch(e){case Ie.Excalifont:return[Mn,Tn];default:return[Tn]}};',
   'static init(){let t={registered:new Map},n=(r,...o)=>{let i=Ie[r]??Un[r],a=Fr[i]??Fr[Ie.Excalifont];ne.register.call(t,r,a,...o)};',
   'return n("Cascadia",...Gd),n("Comic Shanns",...Qd),n("Excalifont",...sc),n("Helvetica",...dc),n("Liberation Sans",...lc),n("Lilita One",...pc),n("Nunito",...xc),n("Virgil",...yc),n(Mn,...b1),n(Tn,...jd),ne._initialized=!0,t.registered}',
 ].join("");
@@ -34,6 +36,18 @@ test("字体补丁：枚举追加 6 个数字 id（101 起），注册调用注�
   assert.ok(/"LXGW WenKai Lite":101/.test(out) && /"Zen Kurenaido":106/.test(out));
   // ② 注册：六个 n("族名",{uri:"./fonts/extra/<file>"}) 且仍在 _initialized 之前
   assert.ok(out.includes("," + registerCalls() + ",ne._initialized=!0"), "注册调用未注入到正确位置");
+});
+
+test("字体补丁：回退链把 103~106 并进 Excalifont 分支（中文走 Xiaolai 而非系统黑体）", () => {
+  const out = buildFontPatch(VENDOR_SNIPPET);
+  assert.ok(
+    out.includes("case Ie.Excalifont:case 103:case 104:case 105:case 106:return[Mn,Tn]"),
+    "回退链未并入 103~106，纯西文/日文字体遇中文仍会掉回系统黑体",
+  );
+  assert.ok(out.includes("default:return[Tn]"), "default 分支不应被改动");
+  // 幂等后不应重复叠加 case
+  const twice = buildFontPatch(out);
+  assert.equal(twice.match(/case 103:/g).length, 1);
 });
 
 test("字体补丁：幂等（重复打补丁原样返回），锚点缺失 throw", () => {
@@ -56,7 +70,7 @@ test("字体补丁：face 形态与字体清单对齐（woff2、fonts/extra/ 相
 
 test("字体补丁：--check 校验器对缺锚点代码报问题清单", () => {
   assert.deepEqual(checkVendorCode(VENDOR_SNIPPET), [], "真锚点代码应零问题");
-  assert.equal(checkVendorCode("no anchors here").length, 2);
+  assert.equal(checkVendorCode("no anchors here").length, 3);
 });
 
 // ---------------------------------------------------------------------------

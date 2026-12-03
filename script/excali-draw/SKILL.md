@@ -7,7 +7,13 @@ metadata:
 
 # Excali 白板绘图
 
+> **先读能力总览**：`../excali-capabilities/CAPABILITIES.md`（唯一必读入口）。本技能只覆盖**路线 A（高层 CLI）**。
+> 本技能适合：节点 ≤ 40、线性/树状结构、不需要精确坐标的流程图/架构图/脑图。
+> **画高密度信息图、多分支、要对齐参考图 → 本技能做不到，走路线 B（底层生成器），见 `../excali-capabilities/CAPABILITIES.md` + `recipes/`。**
+
 把结构化**计划 JSON** 交给 Excali Studio 的无头 CLI：它负责布局、配色、绑定箭头、内嵌 scene 与保存。你只描述「有哪些节点、怎么连」，不要写坐标，也不要手写 SVG。
+
+详细字段、预设、风格包、失败处理见下方；字体/API/场景格式的硬知识读 `../excali-capabilities/`（fonts.md / api.md / scene.md / pitfalls.md），不要通读源码。
 
 ## 定位 CLI
 

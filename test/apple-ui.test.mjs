@@ -77,7 +77,7 @@ test("prefers-reduced-motion 有回退，菜单动画/过渡不会硬撑", () =>
 
 // 第四十三轮·C 档尺度：☰ 菜单对齐 vendor 原生（行32/字14）再抬一档到 行36/字15/图标18，
 // 右键菜单同档。数值散在两条规则里，锁数字比锁选择器更有用——改回小口径必须先过这条。
-test("第四十三轮·菜单 C 档尺度（行 36 / 字 15 / 图标 18 / 容器 8）进源码也进产物", () => {
+test("菜单 C 档尺度（行 36 / 字 15 / 图标 18 / 容器 8）进源码也进产物；右键菜单走紧凑档", () => {
   // 产物里 minifier 会剥空格、属性选择器引号和末个分号，两边都归一再比
   const flat = (s) => s.replace(/\s+/g, "").replace(/"/g, "").replace(/;}/g, "}");
   const spots = [
@@ -89,9 +89,10 @@ test("第四十三轮·菜单 C 档尺度（行 36 / 字 15 / 图标 18 / 容器
     ".dropdown-menu .dropdown-menu-item__text{gap:12px}",
     ".dropdown-menu .dropdown-menu-item__shortcut{opacity:1;color:var(--exs-text-secondary);font-family:var(--exs-font-ui);font-size:13px",
     ".dropdown-menu .dropdown-menu-group-title{margin:8px 12px 4px",
-    // 右键菜单同档：容器 8、行 36/字 15、快捷键 13
-    ".exs-root .excalidraw .context-menu{min-width:min(15rem,80vw);margin:0;padding:8px",
-    ".context-menu-item{min-width:0;height:36px;padding:0 10px 0 12px",
+    // 右键菜单：紧凑档（行 26 / 字 13 / 容器 4 / 200 起 / max-height 兜底）
+    // 2026-11-25 实测：C 档排出来 298×989，900 高视口溢出 141px 把「锁定」切在屏外
+    ".exs-root .excalidraw .context-menu{min-width:min(12.5rem,80vw);max-height:calc(100vh - 24px);overflow-y:auto",
+    ".context-menu-item{min-width:0;height:26px;padding:0 8px 0 10px",
   ];
   for (const s of spots) {
     assert.ok(flat(SRC).includes(flat(s)), `src/index.css 缺 C 档规则：${s}`);
@@ -102,4 +103,11 @@ test("第四十三轮·菜单 C 档尺度（行 36 / 字 15 / 图标 18 / 容器
     const at = flat(BUILT).indexOf(flat(sel));
     assert.ok(at > 0 && flat(BUILT).slice(at, at + 260).includes("font-size:15px"), `${sel} 没带上 15px 字号`);
   }
+  // 反向：右键菜单不许退回 C 档（36px 行会把长菜单顶出屏幕）
+  const ctxAt = flat(BUILT).indexOf(flat(".exs-root .excalidraw .context-menu-item{"));
+  assert.ok(ctxAt > 0, "产物里找不到右键菜单项规则");
+  assert.ok(
+    !flat(BUILT).slice(ctxAt, ctxAt + 260).includes("height:36px"),
+    "右键菜单项不得回到 36px 行高（23 项会撑到 989px，底部菜单项被切在屏外）",
+  );
 });

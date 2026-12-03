@@ -103,6 +103,28 @@ export function injectMenuItems(menu: HTMLElement, items: CanvasMenuItem[]): voi
   sep.className = "context-menu-item-separator";
   frag.appendChild(sep);
   menu.insertBefore(frag, menu.firstChild);
+  clampMenuIntoViewport(menu);
+}
+
+/**
+ * 注入后重新把菜单钳进视口。
+ *
+ * vendor 的浮层是**按注入前的高度**算好 `popover` 的 `top` 的，我们往顶部插几条
+ * 之后菜单往下长，点在下半屏时底部就被切掉（2026-11-25 实测 1440×900 / 1366×768
+ * 都稳定溢出 27px，正好是「新建思源链接…」+ 分隔线的高度，把「锁定」切掉半行）。
+ *
+ * `popover` 的 `top` 是相对画布容器的偏移（inline style），所以用矩形差求溢出量
+ * 再回写，不依赖它是 absolute 还是 fixed。高度取 `offsetHeight`：菜单有入场动画，
+ * `getBoundingClientRect()` 会被 `scale()` 影响。
+ */
+export function clampMenuIntoViewport(menu: HTMLElement): void {
+  const pop = menu.closest<HTMLElement>(".popover");
+  if (!pop) return;
+  const margin = 8;
+  const overflow = pop.getBoundingClientRect().top + menu.offsetHeight + margin - window.innerHeight;
+  if (overflow <= 0) return;
+  const top = Number.parseFloat(pop.style.top || "0") || 0;
+  pop.style.top = `${Math.max(0, top - overflow)}px`;
 }
 
 export type CanvasContextMenuProps = {

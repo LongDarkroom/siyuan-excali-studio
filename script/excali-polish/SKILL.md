@@ -7,6 +7,9 @@ metadata:
 
 # Excali 白板打磨
 
+> **先读能力总览**：`../excali-capabilities/CAPABILITIES.md`（唯一必读入口）。本技能管**已有白板的体检与修复**。
+> 字体 id/角色见 `../excali-capabilities/fonts.md`；常见症状的正确做法见 `../excali-capabilities/pitfalls.md`；场景回读见 `../excali-capabilities/scene.md`。
+
 你只做三件事：**找出哪里缺**、**在真源上修**、**用真字形验收**。
 不要手改 SVG 里的 payload，也不要在没看过渲染图的情况下宣布「修好了」。
 

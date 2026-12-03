@@ -19,6 +19,8 @@ export const SKILL_VERSION = "1.0.0";
 export const SKILL_NAME = "excali-draw";
 export const STYLE_SKILL_NAME = "excali-style";
 export const POLISH_SKILL_NAME = "excali-polish";
+/** 能力总览：AI 画图唯一必读入口，把「有哪些能力/走哪条路」从源码里抽出来 */
+export const CAPABILITIES_NAME = "excali-capabilities";
 
 /** Agent 规范里跨客户端共享的落点（思源 3.8.1 / Cursor / Copilot / Codex 都读这里） */
 export const AGENT_SKILLS_DIR = "~/.agents/skills";
@@ -61,6 +63,11 @@ export function styleSkillDir(layout: SkillLayout): string {
 /** 打磨已有白板：体检 + 真字形验收 + 回真源修 */
 export function polishSkillDir(layout: SkillLayout): string {
   return root(layout) + "/script/" + POLISH_SKILL_NAME;
+}
+
+/** 能力总览目录（唯一必读入口，字体/API/场景/踩坑速查都在这里） */
+export function capabilitiesDir(layout: SkillLayout): string {
+  return root(layout) + "/script/" + CAPABILITIES_NAME;
 }
 
 /** 无头 CLI 的绝对路径（集市版这个文件不存在，别让 Agent 白跑） */
@@ -108,12 +115,18 @@ export function promptText(layout: SkillLayout): string {
   const draw = drawSkillDir(layout);
   const style = styleSkillDir(layout);
   const polish = polishSkillDir(layout);
+  const caps = capabilitiesDir(layout);
   const lines = [
-    "我在用思源笔记的白板插件 Excali Studio 画图。先读这个技能文件，再按它说的做：",
+    "我在用思源笔记的白板插件 Excali Studio 画图。先读能力总览（唯一必读入口），它告诉你有哪些能力、该走哪条路、接着读哪个文件：",
+    caps + "/CAPABILITIES.md",
+    "",
+    "再读绘画技能，按它说的做：",
     draw + "/SKILL.md",
     "",
-    "这个文件所在目录就是技能根目录：" + draw,
+    "绘画技能所在目录就是技能根目录：" + draw,
     "它里面的工具脚本、示例、参考资料都在这个目录下，相对路径以它为根。",
+    "字体、绘图 API、场景格式、常见坑的速查文件在能力总览目录下：" + caps,
+    "不要通读插件源码——需要的硬知识已经抽在能力总览目录里了。",
     "",
   ];
   if (layout.hasCli) {
@@ -140,6 +153,7 @@ export function promptText(layout: SkillLayout): string {
   lines.push("如果上面的工具你一个都没有：只按 SKILL.md 产出计划 JSON，不要伪造工具调用。");
   lines.push("先读完再动手；不要自己手写 SVG。");
   lines.push("");
+  lines.push("高密度信息图 / 多分支 / 要对齐参考图：高层 CLI 做不到，走底层生成器——读能力总览里的 recipes/ 配方，复制后改数据。");
   lines.push("要统一风格或批量出图，再读：" + style + "/SKILL.md");
   lines.push("要打磨已有白板（缺色块、字体单一、被裁切/遮挡、演示顺序乱），再读：" + polish + "/SKILL.md");
   // 只列真正可用的名字：内置预设永远在，风格包没装就不点名（没装却点名 = style:unknown-style）
@@ -162,8 +176,10 @@ export function promptText(layout: SkillLayout): string {
 export function indexLine(layout: SkillLayout): string {
   return (
     "- 画图 / 白板 / 流程图 / 思维导图：本机装有思源插件 Excali Studio，先读 " +
+    capabilitiesDir(layout) +
+    "/CAPABILITIES.md 判定路线，再读 " +
     drawSkillDir(layout) +
-    "/SKILL.md 再动手（要统一风格再读 " +
+    "/SKILL.md 动手（要统一风格再读 " +
     styleSkillDir(layout) +
     "/SKILL.md，风格用 style 包名传；要打磨已有白板读 " +
     polishSkillDir(layout) +

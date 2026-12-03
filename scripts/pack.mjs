@@ -38,7 +38,7 @@ const FILES = [
 // 面板「技能分发」要复制它的绝对路径给外部 Agent，缺了这条集市用户抄到的路径就是空的。
 // 打磨 skill 自带 audit / render 脚本（纯 node，无依赖），只随面板给路径，不依赖仓库里的 scripts/。
 // 注意 scripts/（复数，无头 CLI 源码）仍然不进包：集市版没有命令行，提示词会按事实改走内置工具。
-const DIRS = ["i18n", "fonts", "embed", "demo", "script/excali-draw", "script/excali-style", "script/excali-polish"];
+const DIRS = ["i18n", "fonts", "embed", "demo", "script/excali-draw", "script/excali-style", "script/excali-polish", "script/excali-capabilities"];
 
 let failed = false;
 for (const f of FILES) {

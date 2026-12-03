@@ -5,6 +5,10 @@ description: 给 Excali Studio（思源白板）固定两套已调好的手绘�
 
 # Excali 绘画风格
 
+> **先读能力总览**：`../excali-capabilities/CAPABILITIES.md`（唯一必读入口）。本技能管**风格包 + 验收闭环**（路线 A）。
+> 字体 id 与中文回退见 `../excali-capabilities/fonts.md`；验收三段式见 `../excali-capabilities/CAPABILITIES.md` 第 3 节。
+> 路线 B（底层生成器）画的信息图，字体/验收约定同样适用——印刷体图预览用 `--font sans`。
+
 你负责**说什么**（节点、连线、分组），风格包负责**长什么样**（配色、笔触、字号、间距）。
 不要写坐标，不要手写 SVG，不要在计划里塞颜色——那些都会破坏风格一致性。
 

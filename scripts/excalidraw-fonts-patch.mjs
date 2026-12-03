@@ -160,6 +160,35 @@ export function registerCalls(fonts = BUNDLED_FONTS) {
     .join(",");
 }
 
+// ---------------------------------------------------------------------------
+// 第三处补丁：字体回退链（2026-12-03）
+//
+// 现象：内置的英文手写体（103 Caveat / 104 Patrick Hand）与日文手写体
+// （105 Yusei Magic / 106 Zen Kurenaido）选中后，**中文纹丝不动仍是系统黑体**；
+// 日文字体更糟——简体字（筛/证/质/权）大批缺字、逐个掉回黑体，正文花斑。
+//
+// 根因在 vendor 构造字体栈的函数里，它只给 Excalifont 挂了 Xiaolai：
+//     bo=e=>{switch(e){case Ie.Excalifont:return[Mn,Tn];default:return[Tn]}}
+//   Mn="Xiaolai"、Tn="Segoe UI Emoji"（压缩变量名，不能当锚点）
+// ⇒ 除 Excalifont 外，所有字体遇中文都落到浏览器默认（macOS = PingFang）。
+//
+// 补丁：把 103~106 并进 Excalifont 那个 case，回退链变成
+//   ["Caveat","Xiaolai","Segoe UI Emoji"] —— 缺的西文仍走各自字体，
+//   中文交给 Xiaolai 手写，与整板手绘风一致。101/102 自带简体中文，不需处理。
+// ---------------------------------------------------------------------------
+
+/** 需要挂 Xiaolai 中文回退的内置字体 id（纯西文/日文字体） */
+export const CJK_FALLBACK_IDS = [103, 104, 105, 106];
+
+/** 回退链 switch：case <Fonts>.Excalifont:return[<cjk>,<emoji>];default:return[<emoji>] */
+const FALLBACK_RE =
+  /switch\(([\w$]+)\)\{case ([\w$]+)\.Excalifont:return\[([\w$]+),([\w$]+)\];default:return\[\4\]\}/;
+
+export function checkFallbackAnchor(code) {
+  return FALLBACK_RE.test(code);
+}
+
+
 /**
  * 给字体注册 chunk 源码打补丁，返回新代码。
  * 幂等：已含内置族名则原样返回。锚点缺失 throw——宁可构建失败，不要静默漏字体。
@@ -179,6 +208,16 @@ export function buildFontPatch(code, fonts = BUNDLED_FONTS) {
   let out = code.replace(ENUM_ANCHOR, `"Liberation Sans":9,${enumAdditions(fonts)}}`);
   // 用函数替换：压缩变量名可能含 $，字符串替换里 $ 是特殊序列
   out = out.replace(INIT_RE, (m) => `${registerCalls(fonts)},${m}`);
+
+  // 第三处：把纯西文/日文字体并进 Excalifont 的中文回退分支
+  if (FALLBACK_RE.test(out)) {
+    out = out.replace(FALLBACK_RE, (m, sw, fontsVar, cjk, emoji) => {
+      const extra = CJK_FALLBACK_IDS.map((id) => `case ${id}:`).join("");
+      return `switch(${sw}){case ${fontsVar}.Excalifont:${extra}return[${cjk},${emoji}];default:return[${emoji}]}`;
+    });
+  } else if (!out.includes(`case ${CJK_FALLBACK_IDS[0]}:`)) {
+    throw new Error("字体补丁：回退链 switch 锚点未命中（vendor 升级后结构可能变了），核对 scripts/excalidraw-fonts-patch.mjs");
+  }
   return out;
 }
 
@@ -189,6 +228,8 @@ export function checkVendorCode(code) {
   else problems.push(`枚举锚点缺失：${ENUM_ANCHOR}`);
   if (INIT_RE.test(code)) problems.push(null);
   else problems.push("注册锚点缺失：/._initialized=!0/");
+  if (checkFallbackAnchor(code)) problems.push(null);
+  else problems.push("回退链锚点缺失：/switch(x){case F.Excalifont:return[...];default:return[...]}/");
   return problems.filter(Boolean);
 }
 
