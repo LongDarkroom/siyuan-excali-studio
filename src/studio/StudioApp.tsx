@@ -2966,6 +2966,9 @@ export function StudioApp(props: StudioProps) {
         const c = viewportCenter(api);
         insertCard(ref, title, { x: c.x - CARD_W / 2, y: c.y - CARD_H / 2 });
       },
+      setPath: (next) => {
+        pathRef.current = next;
+      },
       openOutlinePalette: requestOutline,
       openImageToMaterial,
       openPresentation: () => openPresentDrawer(),

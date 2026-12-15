@@ -280,6 +280,25 @@ export async function renameSvg(oldPath: string, newPath: string): Promise<strin
   return saved;
 }
 
+/**
+ * 2026-12-15：白板改名后同步思源文档里的旧资产引用（图片嵌入 ![](assets/excali/old.svg)）。
+ * 走内核 /api/asset/relinkAsset：旧文件此时已删也能按路径查到全部引用并改写为新路径；
+ * 返回改写数量。老内核没有该接口时返回 null（改名本身已成功，只是文档引用不动）。
+ */
+export async function relinkAssetRefs(oldPath: string, newPath: string): Promise<number | null> {
+  try {
+    const data = await fileApi<{ updated?: number }>("/api/asset/relinkAsset", {
+      oldPath: toAssetRef(toDataPath(oldPath)),
+      newPath: toAssetRef(toDataPath(newPath)),
+      dryRun: false,
+    });
+    return typeof data?.updated === "number" ? data.updated : 0;
+  } catch (e) {
+    console.warn("[excali-studio] 同步文档资产引用失败（白板已改名）", e);
+    return null;
+  }
+}
+
 /** 2026-10-15 阶段 B：写文本文件（图库 JSON 用） */
 export async function putTextFile(dataPath: string, text: string): Promise<string> {
   const path = toDataPath(dataPath);

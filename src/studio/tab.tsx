@@ -93,6 +93,8 @@ export type StudioTabSession = {
   data: StudioTabData;
   /** 关闭策略见文件头注释；index.ts 的卸载清理也走这里 */
   requestClose: () => void;
+  /** 2026-12-15：宿主侧改名（dock 行内/右键）后把新路径同步给画布 */
+  renameTo: (newPath: string) => void;
   /** 2026-10-17 第十八轮：删除白板用——不等冲刷直接关（文件紧接着就删，落了盘也会再被删） */
   closeForDelete: () => void;
   /** 拆 React 树与监听（由思源的 destroy 钩子调用，幂等） */
@@ -340,6 +342,7 @@ export function attachStudioTab(custom: Custom, host: StudioTabHost): StudioTabS
     tab,
     data,
     requestClose,
+    renameTo: (newPath) => actionsRef.current?.setPath(newPath),
     closeForDelete,
     dispose: () => {
       if (disposed) return;

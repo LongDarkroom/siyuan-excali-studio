@@ -59,6 +59,7 @@ import {
   putBytes,
   putSvg,
   putTextFile,
+  relinkAssetRefs,
   removeSvg,
   renameSvg,
   sanitizeFileName,
@@ -621,6 +622,7 @@ export default class ExcaliStudioPlugin extends Plugin {
     for (const old of candidates) {
       try {
         const saved = await renameSvg(old, await uniqueTargetPath(DEDICATED_BOARD_DIR, fileNameOf(old)));
+        await relinkAssetRefs(old, saved);
         remap.set(old, toDataPath(saved));
       } catch (e) {
         console.warn("[excali-studio] 迁移白板失败", old, e);
@@ -2383,6 +2385,7 @@ export default class ExcaliStudioPlugin extends Plugin {
       tab: custom.tab,
       data,
       requestClose: () => shell.close(),
+      renameTo: () => undefined,
       closeForDelete: () => shell.close(),
       dispose: () => undefined,
     };
@@ -2933,6 +2936,7 @@ export default class ExcaliStudioPlugin extends Plugin {
   private applyRenameToSession(oldPath: string, newPath: string): void {
     for (const s of this.tabs.values()) {
       if (s.data.dataPath === oldPath) {
+        s.renameTo(newPath);
         s.data.dataPath = newPath;
         s.tab.updateTitle(fileNameOf(newPath));
       }
@@ -3096,7 +3100,20 @@ export default class ExcaliStudioPlugin extends Plugin {
     // exclude=自己——改成原名走这条也回到 oldData，下面的同名早退照旧生效
     const target = await uniqueTargetPath(this.settings.saveDir, sanitizeFileName(newName), oldData);
     if (toDataPath(target) === oldData) return oldData; // 名字没变，什么都不做
+    // 2026-12-15：该板开着且有未保存改动时先冲刷到旧文件——改名是读旧写新，
+    // 不冲的话最新编辑留在画布内存里，而新文件拿到的是旧内容
+    for (const [custom, s] of this.tabs) {
+      if (s.data.dataPath !== oldData) continue;
+      try {
+        await this.boardActions.get(custom)?.flush();
+      } catch {
+        // 冲刷失败不拦改名（画布会自行提示保存失败），新文件至少带着已有的落盘内容
+      }
+    }
     const saved = await renameSvg(oldData, target);
+    // 2026-12-15：文档里插入白板的图片引用（![](assets/excali/old.svg)）随改名跟到新路径；
+    // 否则重开文档点图片还是按旧路径打开 →「file does not exist」
+    await relinkAssetRefs(oldData, saved);
     void this.refreshBoardLib();
     // 最近列表：新路径置顶、旧路径移除（会话表里的 data.dataPath 由页签侧 wrapper 更新）
     this.recent = [saved, ...this.recent.filter((p) => p !== oldData && p !== saved)];

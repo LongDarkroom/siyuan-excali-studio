@@ -442,6 +442,72 @@ test("第三十六轮 v4：text-numbering 仿真——Shift 显式弹格式菜�
   assert.equal(r10.calls.setText[0][1], "1. 苹果", "未设置回落默认数字格式");
 });
 
+test("2026-12-15：uniform-size 仿真——默认首个选中为基准 / 可选最大最小 / Shift 临时换基准", async () => {
+  const { SCRIPT_SETTING_SPECS } = await import("../src/siyuan/script-store.ts");
+  const spec = SCRIPT_SETTING_SPECS["uniform-size.md"];
+  assert.ok(spec && spec.some((s) => s.key === "mode" && s.default === "first"), "脚本库设置声明 mode，默认 first");
+  const code = builtinCode("uniform-size.md");
+
+  const makeEa = (elements, sel, opts = {}) => {
+    const m = scriptMock(elements);
+    m.selected = Object.fromEntries(sel.map((id) => [id, true]));
+    m.host.getScriptSetting = (name, key) =>
+      name === "uniform-size.md" && key === "mode" && opts.setting !== undefined ? opts.setting : undefined;
+    m.host.selectOption = async (spec2) => {
+      m.calls.prompt = spec2;
+      return opts.picked === undefined ? null : opts.picked;
+    };
+    const ea = createEaApi(m.handle, m.host, "uniform-size.md", { shift: !!opts.shift });
+    const byId = (id) => m.elements.find((e) => e.id === id);
+    return { ea, m, byId };
+  };
+
+  // ① 未设置（回落 first）：先点大的再点小的 → 统一成大的，中心保持不动
+  const big = { id: "big", type: "rectangle", x: 0, y: 0, width: 300, height: 100 };
+  const small = { id: "small", type: "rectangle", x: 400, y: 0, width: 80, height: 40 };
+  const a = makeEa([big, small], ["big", "small"]);
+  let r = await runScriptCode(code, a.ea, {});
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual({ w: a.byId("small").width, h: a.byId("small").height }, { w: 300, h: 100 }, "小 → 大");
+  assert.deepEqual({ x: a.byId("small").x, y: a.byId("small").y }, { x: 290, y: -30 }, "中心 (440,20) 不动");
+  assert.ok(a.m.calls.notify.join().includes("首个选中") && a.m.calls.notify.join().includes("300×100"));
+
+  // ② 先点小的再点大的 → 统一成小的（用户要的「先选谁就以谁为准」）
+  const b = makeEa([big, small], ["small", "big"]);
+  r = await runScriptCode(code, b.ea, {});
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual({ w: b.byId("big").width, h: b.byId("big").height }, { w: 80, h: 40 }, "大 → 小");
+  assert.deepEqual({ x: b.byId("big").x, y: b.byId("big").y }, { x: 110, y: 30 }, "中心 (150,50) 不动");
+
+  // ③ 设置 max / min：仍可回到原行为（宽高分别取最大/最小）
+  const tall = { id: "tall", type: "rectangle", x: 0, y: 0, width: 300, height: 100 };
+  const thin = { id: "thin", type: "rectangle", x: 0, y: 200, width: 100, height: 200 };
+  const c = makeEa([tall, thin], ["tall", "thin"], { setting: "max" });
+  r = await runScriptCode(code, c.ea, {});
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual({ w: c.byId("thin").width, h: c.byId("thin").height }, { w: 300, h: 200 }, "max 取各自最大");
+  assert.ok(c.m.calls.notify.join().includes("选区最大"));
+  const d = makeEa([tall, thin], ["tall", "thin"], { setting: "min" });
+  r = await runScriptCode(code, d.ea, {});
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual({ w: d.byId("tall").width, h: d.byId("tall").height }, { w: 100, h: 100 }, "min 取各自最小");
+
+  // ④ Shift+点：临时弹菜单，预勾选当前设置；选 min 生效且不改设置
+  const e = makeEa([tall, thin], ["tall", "thin"], { shift: true, picked: "min" });
+  r = await runScriptCode(code, e.ea, {});
+  assert.equal(r.ok, true, r.error);
+  assert.equal(e.m.calls.prompt.current, "first", "菜单预勾选脚本库设置值");
+  assert.deepEqual(e.m.calls.prompt.options.map((o) => o.value), ["first", "max", "min"]);
+  assert.deepEqual({ w: e.byId("tall").width, h: e.byId("tall").height }, { w: 100, h: 100 });
+
+  // ⑤ Shift+点后取消 = 什么都不做
+  const f = makeEa([tall, thin], ["tall", "thin"], { shift: true, picked: null });
+  r = await runScriptCode(code, f.ea, {});
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual({ w: f.byId("thin").width, h: f.byId("thin").height }, { w: 100, h: 200 }, "取消不改尺寸");
+});
+
+
 test("P2：createEaApi 脚本设置原语——读桶回落 default / 写经宿主 / 隐式按当前脚本", async () => {
   const store = { "text-numbering.md": { format: "3" } };
   const hostCalls = [];

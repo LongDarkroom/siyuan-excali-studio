@@ -52,6 +52,19 @@ export const SCRIPT_SETTING_SPECS: Record<string, ScriptSettingSpec[]> = {
   "box-selection.md": [
     { key: "padding", label: t("外框边距（像素）"), type: "number", default: 20, min: 0, max: 200 },
   ],
+  "uniform-size.md": [
+    {
+      key: "mode",
+      label: t("统一尺寸基准"),
+      type: "select",
+      default: "first",
+      options: [
+        { value: "first", label: t("首个选中的形状（先选谁就统一成谁）") },
+        { value: "max", label: t("选区里最大的宽高（原行为）") },
+        { value: "min", label: t("选区里最小的宽高") },
+      ],
+    },
+  ],
 };
 
 export interface ScriptInfo {
@@ -741,8 +754,14 @@ ea.notify("已加外框（边距 " + pad + "px）");
 
 const UNIFORM_SCRIPT = `# 统一尺寸（选中 2 个以上）
 
-把选中的形状统一到选区里最大的宽高（中心保持不动）——流程图节点大小不一的救星；
+把选中的形状统一到同一个宽高（中心保持不动）——流程图节点大小不一的救星；
 对标 Obsidian Excalidraw 的 Uniform size。文本与箭头不参与（尺寸由内容/端点决定）。
+
+基准按「脚本库 ⚙ 脚本设置 → 统一尺寸基准」来，默认以**首个选中**的形状为准：
+- 首个选中：先点大的再 Shift 点小的 → 都统一成大的；先点小的再点大的 → 都统一成小的；
+- 选区最大 / 选区最小：取所有选中形状的最大 / 最小宽高。
+**按住 Shift 点脚本** = 本次临时弹菜单选基准（不改设置）。
+逐个点选（先点基准 → Shift 点其余）顺序可靠；框选时按画布层级顺序取第一个。
 
 \`\`\`js
 const ids = ea.getSelectedElements();
@@ -753,18 +772,35 @@ if (shapes.length < 2) {
   ea.notify("请选中 2 个以上可调尺寸的形状（矩形/菱形/椭圆/图片）");
   return;
 }
-const maxW = Math.max(...shapes.map((e) => e.width ?? 0));
-const maxH = Math.max(...shapes.map((e) => e.height ?? 0));
+let mode = String(ea.getScriptSetting("mode", "first"));
+if (ea.getModifiers().shift) {
+  // Shift+点按钮 = 本次临时换基准：菜单预勾选当前设置，点空白/Esc = 什么都不做
+  const picked = await ea.utils.selectOption({
+    options: [
+      { value: "first", label: "首个选中", hint: "先选谁就统一成谁" },
+      { value: "max", label: "选区最大", hint: "原来的行为" },
+      { value: "min", label: "选区最小", hint: "缩到最小" },
+    ],
+    current: mode,
+  });
+  if (picked === null) return;
+  mode = picked;
+}
+if (!["first", "max", "min"].includes(mode)) mode = "first";
+const pick = mode === "max" ? Math.max : mode === "min" ? Math.min : null;
+const targetW = pick ? pick(...shapes.map((e) => e.width ?? 0)) : (shapes[0].width ?? 0);
+const targetH = pick ? pick(...shapes.map((e) => e.height ?? 0)) : (shapes[0].height ?? 0);
 let changed = 0;
 for (const e of shapes) {
-  const dw = maxW - (e.width ?? 0);
-  const dh = maxH - (e.height ?? 0);
+  const dw = targetW - (e.width ?? 0);
+  const dh = targetH - (e.height ?? 0);
   if (dw === 0 && dh === 0) continue;
-  ea.setStyle([e.id], { width: maxW, height: maxH });
+  ea.setStyle([e.id], { width: targetW, height: targetH });
   ea.moveBy([e.id], -dw / 2, -dh / 2); // 中心保持不动
   changed++;
 }
-ea.notify("已把 " + changed + " 个形状统一到 " + Math.round(maxW) + "×" + Math.round(maxH));
+const label = mode === "max" ? "选区最大" : mode === "min" ? "选区最小" : "首个选中";
+ea.notify("已把 " + changed + " 个形状统一到 " + Math.round(targetW) + "×" + Math.round(targetH) + "（基准：" + label + "）");
 \`\`\`
 `;
 

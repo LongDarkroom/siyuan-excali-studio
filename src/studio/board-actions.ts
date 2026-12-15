@@ -29,6 +29,12 @@ export interface BoardActions {
    */
   insertBoardCard: (ref: string, title: string) => void;
   /**
+   * 2026-12-15：宿主侧改名（dock 行内/右键）后把新路径送进画布。
+   * 画布内部的 pathRef 只认初始路径与画布自己的重命名，不同步的话下一次防抖
+   * 自动保存会按旧路径写回——旧文件原地复活，新文件反而没人写。
+   */
+  setPath: (path: string) => void;
+  /**
    * 第四十五轮：脚本库「仅外框颜色」行 → 当前活动画布打开色板。
    * 色板开在竖条旁（动作没固定时锚到竖条本身），选色由画布自己打 strokeColor 补丁。
    */

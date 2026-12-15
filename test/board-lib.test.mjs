@@ -206,6 +206,20 @@ test("宿主：重命名后开着的页签会话跟位（绑定同步随建档�
   assert.equal(/重命名后同步白板绑定/.test(INDEX), false, "建档移除：改名不再同步文档绑定");
 });
 
+test("2026-12-15：重命名同步文档里的旧资产引用（修「改名后点插入的白板图片报 file does not exist」）", () => {
+  const STORAGE = stripComments(read("src/studio/storage.ts"));
+  assert.match(STORAGE, /export async function relinkAssetRefs\(oldPath: string, newPath: string\)/, "storage 暴露引用同步原语");
+  assert.match(STORAGE, /\/api\/asset\/relinkAsset/, "走内核 relinkAsset（旧档已删也能查到引用）");
+  assert.match(STORAGE, /oldPath: toAssetRef\(toDataPath\(oldPath\)\)/, "传 assets/... 资产引用形态");
+  assert.match(INDEX, /const saved = await renameSvg\(oldData, target\);\s*await relinkAssetRefs\(oldData, saved\);/, "改名后紧接同步文档引用");
+  assert.match(INDEX, /await relinkAssetRefs\(old, saved\)/, "旧目录迁移搬家同样同步引用");
+  // dock 侧改名：新路径要送进画布，否则画布防抖保存仍按旧路径写回
+  assert.match(INDEX, /s\.renameTo\(newPath\);/, "会话把新路径转给画布");
+  assert.match(TAB, /renameTo: \(newPath\) => actionsRef\.current\?\.setPath\(newPath\)/, "会话 renameTo 调画布 setPath");
+  const APP = stripComments(read("src/studio/StudioApp.tsx"));
+  assert.match(APP, /setPath: \(next\) => \{\s*pathRef\.current = next;/, "画布更新 pathRef");
+});
+
 /* ------------------------------ 接线：dock 面板 ------------------------------ */
 
 test("dock：原生形态复刻 kmind-zen——原生头部 + 原生列表（搜索框已删）", () => {
