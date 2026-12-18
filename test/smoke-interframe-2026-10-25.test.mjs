@@ -231,6 +231,12 @@ test("2026-10-27 装饰跟手：MutationObserver 重扫 + 清扫腿（删图后 
 test("boardAssetRefOf：绝对地址 / 相对引用 / 查询串都能落到白板目录；库外返回 null", () => {
   const index = read("src/index.ts");
   assert.ok(/private boardAssetRefOf/.test(index), "宿主要有资产引用归一");
+  const body = index.slice(index.indexOf("private boardAssetRefOf"));
+  assert.match(body.slice(0, 300), /boardAssetRefFromSrc\(ref, this\.settings\.saveDir\)/, "委托纯函数，经 assetRefFromSrc 解码（中文名编码路径不再当磁盘路径）");
+  assert.equal(/\.exec\(raw\)/.test(body.slice(0, 300)), false, "不再用未解码正则直接截取 src 原文");
+  const lib = read("src/studio/board-lib.ts");
+  assert.match(lib, /export function boardAssetRefFromSrc/, "解码归一纯函数在 board-lib（可单测）");
+  assert.match(lib, /assetRefFromSrc\(String\(src \?\? ""\)\)/, "走 media-ref 统一解码");
   const src = read("src/studio/board-block-decorate.ts");
   assert.ok(src.includes("data-exs-board-open"), "↗ 按钮注入去重标记");
   assert.ok(src.includes("data-exs-board-badge"), "徽标注入去重标记");

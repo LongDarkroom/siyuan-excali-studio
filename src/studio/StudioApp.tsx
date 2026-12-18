@@ -141,6 +141,7 @@ import { LibraryImportDialog } from "./LibraryImportDialog";
 import { openPathInFileManager } from "./desktop-bridge.ts";
 import { startLibraryMenuInjection } from "./library-menu-inject.ts";
 import { isTextEntryTarget, swallowsStylesPopupKey } from "./props-panel-keys.ts";
+import { dispatchSingleTextPaste, isPasteSingleShortcut, readDesktopClipboardText } from "./paste-single.ts";
 import type { ExportScene } from "./export";
 import { insertImageFiles } from "./image-import";
 import { clientToScene, viewportCenter, type Point } from "./scene-point";
@@ -3299,6 +3300,39 @@ export function StudioApp(props: StudioProps) {
       if (presentingRef.current) return;
       if (key === "s") void flushRef.current();
       else setExportOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  // 2026-12-18：macOS 思源（Electron）的编辑菜单没有绑 Cmd+Shift+V，Excalidraw 的
+  // 「粘贴为单个元素」收不到系统 paste 事件（原因见 paste-single.ts）。捕获阶段兜底：
+  // 同步读剪贴板文本，合成 keydown(⌘⇧V)+paste 交还 Excalidraw 原生粘贴逻辑；
+  // 无文本 / 非 macOS / 非桌面端（浏览器、移动端）直接放行。合成事件 isTrusted=false，
+  // 不会再次进入本监听。放映中放行（与上面两条快捷键一致不接管）。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.isTrusted) return;
+      const el = rootRef.current;
+      if (!el || !(event.target instanceof Node) || !el.contains(event.target)) return;
+      if (
+        !isPasteSingleShortcut({
+          key: event.key,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          inRoot: el.contains(event.target),
+          editableTarget: isTextEntryTarget(event.target),
+          presenting: presentingRef.current,
+        })
+      )
+        return;
+      const text = readDesktopClipboardText();
+      if (text === null) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      dispatchSingleTextPaste(el, text);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);

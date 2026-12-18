@@ -72,6 +72,7 @@ import { LEGACY_MEDIA_DIR, MEDIA_DIR, bytesToDataURL, mediaFileName, parseDataUr
 import { readSiyuanAccent } from "./studio/theme";
 import {
   blockIdFromLink,
+  boardAssetRefFromSrc,
   boardDisplayName,
   boardPathFromLink,
   deletePlanOf,
@@ -543,15 +544,9 @@ export default class ExcaliStudioPlugin extends Plugin {
       const target = event.target as HTMLElement | null;
       if (!target || target.tagName !== "IMG") return;
       const src = (target as HTMLImageElement).getAttribute("src") || "";
-      let pathname = src;
-      try {
-        pathname = new URL(src, location.origin).pathname;
-      } catch {
-        // 相对路径原样匹配
-      }
-      const m = /^\/(assets\/.+\.svg)$/i.exec(pathname);
-      if (!m) return;
-      const ref = m[1] as string;
+      // 解码 + 归一（中文名资源在 img.src 里是 percent-encoded）；库外图片直接放行
+      const ref = boardAssetRefFromSrc(src, this.settings.saveDir);
+      if (!ref) return;
       const known = this.boardFiles.some((f) => toAssetRef(f.dataPath) === ref);
       if (!known) return;
       event.preventDefault();
@@ -2658,13 +2653,7 @@ export default class ExcaliStudioPlugin extends Plugin {
    * 真伪的最终判定仍在打开页签时解码：名字对了但内容不是板，会进错误页。
    */
   private boardAssetRefOf(ref: string): string | null {
-    const raw = String(ref ?? "").split("#")[0].split("?")[0];
-    const m = /\/?(assets\/[^\s]+?\.(?:svg|png))$/i.exec(raw);
-    if (!m) return null;
-    const asset = m[1] as string;
-    const dir = this.settings.saveDir.replace(/\/+$/, "");
-    if (asset.startsWith(dir + "/")) return asset;
-    return /(^|\/)excalidraw-[^/]+\.(?:svg|png)$/i.test(asset) ? asset : null;
+    return boardAssetRefFromSrc(ref, this.settings.saveDir);
   }
 
   /** 悬停 ↗ / 斜杠插入后的跳板：按资产引用打开画板页签 */

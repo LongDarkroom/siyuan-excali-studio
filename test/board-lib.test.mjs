@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  boardAssetRefFromSrc,
   boardDisplayName,
   deletePlanOf,
   fileLibViewKey,
@@ -346,4 +347,36 @@ test("第十九轮：解码失败页有「从备份恢复」，恢复成功重�
   assert.match(TAB, /t\("没有找到可用的备份"\)/, "全链没好档要给可见提示");
   assert.match(TAB, /await open\(\);/, "恢复后不用关页签重开");
   assert.match(TAB, /if \(!data\.dataPath \|\| restoring\) return;/, "新建板没路径不显按钮，点击不重入");
+});
+
+/* ------------------------------ 文档内白板图引用：解码归一（2026-12-18） ------------------------------ */
+
+test("boardAssetRefFromSrc：URL 编码 / 绝对地址 / 查询串都解码后落到库内引用；越界与库外返回 null", () => {
+  const dir = "assets/excali";
+  // 未编码中文、编码中文（思源渲染 img 的 data-src 是编码态）
+  assert.equal(boardAssetRefFromSrc("assets/excali/测试.svg", dir), "assets/excali/测试.svg");
+  assert.equal(boardAssetRefFromSrc("assets/excali/%E6%B5%8B%E8%AF%95.svg", dir), "assets/excali/测试.svg");
+  assert.equal(
+    boardAssetRefFromSrc("assets/excali/%E6%B5%8B%E8%AF%95E7.svg?t=123", dir),
+    "assets/excali/测试E7.svg",
+  );
+  // 带 origin 的绝对地址 + ?t= 破缓存
+  assert.equal(
+    boardAssetRefFromSrc("http://127.0.0.1:6806/assets/excali/%E6%B5%8B%E8%AF%95.svg?t=1700000000", dir),
+    "assets/excali/测试.svg",
+  );
+  assert.equal(boardAssetRefFromSrc("/data/assets/excali/sub/图.png#frag", dir), "assets/excali/sub/图.png");
+  // 保存目录写法 /data/... 带尾斜杠也能归一
+  assert.equal(boardAssetRefFromSrc("assets/excali/a.svg", "/data/assets/excali/"), "assets/excali/a.svg");
+  // 外来板 excalidraw-*（根或子目录、编码名）
+  assert.equal(boardAssetRefFromSrc("assets/excalidraw-2026.svg", dir), "assets/excalidraw-2026.svg");
+  assert.equal(boardAssetRefFromSrc("assets/sub/excalidraw-x.png?t=1", dir), "assets/sub/excalidraw-x.png");
+  // 编码或字面的 .. 越界、空段、库外、非白板扩展名都拒
+  assert.equal(boardAssetRefFromSrc("assets/excali/%2e%2e/%2e%2e/secret.svg", dir), null);
+  assert.equal(boardAssetRefFromSrc("assets/excali/../../secret.svg", dir), null);
+  assert.equal(boardAssetRefFromSrc("assets/other/a.svg", dir), null);
+  assert.equal(boardAssetRefFromSrc("assets/excali/a.jpg", dir), null);
+  assert.equal(boardAssetRefFromSrc("assets/excali/测试.md", dir), null);
+  assert.equal(boardAssetRefFromSrc("", dir), null);
+  assert.equal(boardAssetRefFromSrc("https://example.com/x/logo.png", dir), null);
 });

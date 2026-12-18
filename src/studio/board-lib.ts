@@ -11,6 +11,7 @@
 
 // 相对导入带 .ts 后缀（node --experimental-strip-types 不认无后缀相对路径；Vite 两边都认）
 import { backupChainOf, fileNameOf, isBackupPath, toAssetRef, toDataPath, type BoardFileEntry } from "./storage.ts";
+import { assetRefFromSrc } from "./media-ref.ts";
 
 /* ---------------- 第十八轮：文件形态的库列表 ---------------- */
 
@@ -152,6 +153,23 @@ export function boardRefOf(raw: string): string | null {
   if (isBackupPath(ref)) return null;
   if (ref.split("/").some((seg) => seg === ".." || seg === "")) return null;
   return ref;
+}
+
+/**
+ * 文档里白板图（img 的 data-src / src 原文）→ 白板资产引用（assets/…svg|png）。
+ * 认两类：① 落在保存目录 saveDir 里（库内板）；② `excalidraw-*` 外来板。
+ *
+ * 属性原文可能带 URL 编码（中文文件名 `%E6%B5%8B%E8%AF%95.svg`）、绝对地址、
+ * ?t= 破缓存参数——统一经 assetRefFromSrc 解码后再判；直接用原文当磁盘路径
+ * 会让内核 getFile 按字面 `%E6…` 找文件失败（2026-12-18 改名后 ↗ 打不开）。
+ */
+export function boardAssetRefFromSrc(src: unknown, saveDir: string): string | null {
+  const asset = assetRefFromSrc(String(src ?? ""));
+  if (!asset) return null;
+  if (asset.split("/").some((seg) => seg === "" || seg === "..")) return null;
+  const dir = dirRef(saveDir);
+  if (dir !== "" && asset.startsWith(`${dir}/`)) return asset;
+  return /(^|\/)excalidraw-[^/]+\.(?:svg|png)$/i.test(asset) ? asset : null;
 }
 
 /** 元素 link → 库内引用；非白板链接（http、siyuan:doc/…）一律 null 交回上游 */

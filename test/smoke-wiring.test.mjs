@@ -154,6 +154,18 @@ test("契约·保存入口：☰ 无保存项（第二十一轮），⌘/Ctrl+S 
   assert.match(APP, /else setExportOpen\(true\)/, "⌘⇧E 开我们的导出对话框");
 });
 
+test("契约·macOS ⌘⇧V 粘贴为单个元素兜底（2026-12-18）", () => {
+  // 宿主事实：macOS Electron 编辑菜单没有绑 Cmd+Shift+V，Excalidraw 收不到原生 paste 事件。
+  // 插件在 window 捕获阶段用 Electron 同步剪贴板兜底，合成 keydown+paste 交还原生逻辑。
+  assert.match(APP, /from "\.\/paste-single\.ts"/, "兜底逻辑独立成 paste-single.ts");
+  assert.match(APP, /if \(!event\.isTrusted\) return;/, "只拦可信事件：合成事件不会二次进入自身");
+  assert.match(APP, /isPasteSingleShortcut\(\{/, "快捷键判定走纯函数（单测覆盖）");
+  assert.match(APP, /presenting: presentingRef\.current/, "放映中不接管");
+  assert.match(APP, /const text = readDesktopClipboardText\(\);/, "同步读剪贴板文本");
+  assert.match(APP, /if \(text === null\) return;/, "无文本/非 macOS/非桌面端放行，不吞按键");
+  assert.match(APP, /dispatchSingleTextPaste\(el, text\)/, "合成 keydown+paste 交还 Excalidraw 原生粘贴");
+});
+
 test("契约·新建链路（第二十一轮文件先行）：命名 → 建空文件 → 带着路径进画布", () => {
   assert.match(INDEX, /const name = await this\.promptFileName\(t\("未命名白板"\), t\("新建白板"\)\);/, "openNew 先问名（默认未命名白板）");
   assert.match(INDEX, /if \(!name\) return;/, "取消命名 = 什么都不做，文件都不建");
@@ -388,6 +400,9 @@ test("契约·第二十六轮：分包加载 / 图片外置接线 / 嵌入图点
   assert.match(INDEX, /private registerEmbedClick/, "嵌入图点击入口");
   assert.match(INDEX, /document\.addEventListener\("click", this\.embedClickHandler, true\)/, "capture 阶段拦，来得及按住思源图片预览");
   assert.match(INDEX, /document\.removeEventListener\("click", this\.embedClickHandler, true\)/, "卸载要摘监听");
+  assert.match(INDEX, /const ref = boardAssetRefFromSrc\(src, this\.settings\.saveDir\);/, "嵌入图点击也走解码归一：中文名白板点图能命中");
+  const embedBody = INDEX.slice(INDEX.indexOf("private registerEmbedClick"));
+  assert.equal(/new URL\(src, location\.origin\)/.test(embedBody.slice(0, 900)), false, "不再用未解码 pathname 比较库内引用");
   // T6：`siyuan:doc/<id>` 拦截 + ea.setLink
   assert.match(APP, /onLinkOpen=\{\(element, event\) => \{/, "画布链接点击钩子");
   assert.match(APP, /link\.startsWith\("siyuan:"\)/, "思源链接拦下走宿主，其余 vendor 自理");
