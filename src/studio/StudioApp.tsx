@@ -141,7 +141,14 @@ import { LibraryImportDialog } from "./LibraryImportDialog";
 import { openPathInFileManager } from "./desktop-bridge.ts";
 import { startLibraryMenuInjection } from "./library-menu-inject.ts";
 import { isTextEntryTarget, swallowsStylesPopupKey } from "./props-panel-keys.ts";
-import { dispatchSingleTextPaste, isPasteSingleShortcut, readDesktopClipboardText } from "./paste-single.ts";
+import {
+  dispatchSingleTextPaste,
+  isMacHost,
+  isPasteSingleShortcut,
+  ownsPasteSingleShortcut,
+  readClipboardTextForPaste,
+  type PastePoint,
+} from "./paste-single.ts";
 import type { ExportScene } from "./export";
 import { insertImageFiles } from "./image-import";
 import { clientToScene, viewportCenter, type Point } from "./scene-point";
@@ -3307,35 +3314,69 @@ export function StudioApp(props: StudioProps) {
 
   // 2026-12-18：macOS 思源（Electron）的编辑菜单没有绑 Cmd+Shift+V，Excalidraw 的
   // 「粘贴为单个元素」收不到系统 paste 事件（原因见 paste-single.ts）。捕获阶段兜底：
-  // 同步读剪贴板文本，合成 keydown(⌘⇧V)+paste 交还 Excalidraw 原生粘贴逻辑；
-  // 无文本 / 非 macOS / 非桌面端（浏览器、移动端）直接放行。合成事件 isTrusted=false，
-  // 不会再次进入本监听。放映中放行（与上面两条快捷键一致不接管）。
+  // 吞掉原事件后异步读剪贴板文本（Electron 44+ 渲染进程没有 clipboard 模块，必须走
+  // navigator.clipboard.readText()），再合成 keydown(⌘⇧V)+paste 交还 Excalidraw 原生
+  // 粘贴逻辑；无文本 / 非 macOS 直接放行。合成事件 isTrusted=false，不会再次进入本监听。
+  // 放映中放行（与上面两条快捷键一致不接管）。
   useEffect(() => {
+    const lastPointer: PastePoint & { has: boolean } = { x: 0, y: 0, has: false };
+    const onPointerMove = (event: PointerEvent) => {
+      lastPointer.x = event.clientX;
+      lastPointer.y = event.clientY;
+      lastPointer.has = true;
+    };
+    window.addEventListener("pointermove", onPointerMove, true);
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!event.isTrusted) return;
+      if (!event.isTrusted || event.repeat) return;
+      if (!isMacHost()) return;
       const el = rootRef.current;
-      if (!el || !(event.target instanceof Node) || !el.contains(event.target)) return;
+      if (!el || !el.isConnected) return;
+      const target = event.target;
+      const targetInRoot = target instanceof Node && el.contains(target);
+      const editableTarget = isTextEntryTarget(target);
+      // 2026-12-18 实机复测：Excalidraw autoFocus=false，焦点常在 body，target 不在画板根内，
+      // 只认根内会完全漏掉兜底（见 paste-single.ts ownsPasteSingleShortcut）。
+      const targetInOtherBoard =
+        !targetInRoot && target instanceof Element && !!target.closest(".exs-root");
+      const rootVisible =
+        typeof el.getClientRects === "function" ? el.getClientRects().length > 0 : el.offsetWidth > 0;
+      const ownsBoard = ownsPasteSingleShortcut({
+        targetInRoot,
+        targetInOtherBoard,
+        editableTarget,
+        rootVisible,
+      });
       if (
+        !ownsBoard ||
         !isPasteSingleShortcut({
           key: event.key,
           metaKey: event.metaKey,
           ctrlKey: event.ctrlKey,
           shiftKey: event.shiftKey,
           altKey: event.altKey,
-          inRoot: el.contains(event.target),
-          editableTarget: isTextEntryTarget(event.target),
+          inRoot: ownsBoard,
+          editableTarget,
           presenting: presentingRef.current,
         })
       )
         return;
-      const text = readDesktopClipboardText();
-      if (text === null) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      dispatchSingleTextPaste(el, text);
+      const pointer = lastPointer.has ? { x: lastPointer.x, y: lastPointer.y } : null;
+      const rootAtPress = el;
+      void readClipboardTextForPaste().then((text) => {
+        if (text === null) return;
+        const root = rootRef.current;
+        if (!root || root !== rootAtPress || !root.isConnected) return;
+        dispatchSingleTextPaste(root, text, pointer);
+      });
     };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointermove", onPointerMove, true);
+    };
   }, []);
 
   /*

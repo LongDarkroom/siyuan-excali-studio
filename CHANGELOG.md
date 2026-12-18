@@ -5,6 +5,31 @@
 > 思源集市用户：安装后新版本会通过集市自动更新（集市索引约每小时同步一次 GitHub Release）。
 
 
+## v0.12.7（2026-12-18）
+
+**修掉 v0.12.6 的 macOS `Cmd+Shift+V`「粘贴为单个元素」兜底在真机依旧没反应的问题**。
+
+### 修复：macOS 上 `Cmd+Shift+V` 仍然没反应（补齐 v0.12.6 失效的根因）
+
+现象：升级到 v0.12.6 后在 macOS 上按 `Cmd+Shift+V` 仍无任何反应（不点画布、先点画布都一样）。
+
+根因（两条叠加）：
+
+1. **Electron 44 起渲染进程不再暴露 `clipboard` 模块**：macOS 思源 3.9.1 用的是 Electron 45，
+   `require("electron").clipboard` 已经是 `undefined`，v0.12.6 的同步读剪贴板永远拿到 `null` 直接放行。
+2. **焦点不在画板根内**：Excalidraw 的 `autoFocus` 默认 `false`，刚打开白板或焦点被思源界面接走时
+   `keydown.target` 是 `body`，只认「target 在画板根内」会让快捷键完全进不了兜底。
+3. **Excalidraw 粘贴守卫**：即便合成了 `paste` 事件，刚打开白板的 `lastViewportPosition` 仍是 `{0,0}`，
+   `elementFromPoint` 不落在画布上时粘贴会被静默丢弃。
+
+- 剪贴板改用页面标准 API `navigator.clipboard.readText()`（与思源自身一致），旧版 Electron 保留
+  `clipboard` 模块兜底；读不到文本 / 空文本 / 非 macOS 照旧放行。
+- 快捷键归属改按「根内归本画板；另一块白板 / 输入框放行；其余要求本画板可见」判定，焦点在 `body`
+  也能命中；监听用捕获阶段并吞掉原事件，避免再触发原生粘贴。
+- 合成粘贴前先把 Excalidraw 的光标位置落到本画板 canvas 上（鼠标本来就在画板上则沿用真实坐标），
+  粘贴落点继续跟随鼠标；同时先聚焦 `.excalidraw` 容器（`preventScroll`）。
+- 新增 `primePasteViewport` 与 `readClipboardTextForPaste` / `ownsPasteSingleShortcut` 单测与契约断言。
+
 ## v0.12.6（2026-12-18）
 
 两块内容：**修掉 macOS 上 `Cmd+Shift+V`「粘贴为单个元素」按了没反应**，以及**修掉中文名白板

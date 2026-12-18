@@ -11,7 +11,9 @@ import {
   dispatchSingleTextPaste,
   isMacHost,
   isPasteSingleShortcut,
-  readDesktopClipboardText,
+  ownsPasteSingleShortcut,
+  primePasteViewport,
+  readClipboardTextForPaste,
 } from "../src/studio/paste-single.ts";
 
 const base = {
@@ -38,6 +40,20 @@ test("isPasteSingleShortcut：只认 ⌘/Ctrl+Shift+V，焦点在根内、非输
   assert.equal(isPasteSingleShortcut({ ...base, key: "c" }), false, "其他键不抢");
 });
 
+test("ownsPasteSingleShortcut：焦点在 body/思源外框时可见画板也接管；输入框、另一块白板、隐藏页签不接管", () => {
+  const base = { targetInRoot: false, targetInOtherBoard: false, editableTarget: false, rootVisible: true };
+  assert.equal(ownsPasteSingleShortcut({ ...base, targetInRoot: true }), true, "根内直接归本画板");
+  assert.equal(ownsPasteSingleShortcut(base), true, "焦点在 body（autoFocus=false 常见态）且画板可见 → 接管");
+  assert.equal(ownsPasteSingleShortcut({ ...base, rootVisible: false }), false, "后台隐藏页签不抢");
+  assert.equal(ownsPasteSingleShortcut({ ...base, editableTarget: true }), false, "输入框内不接管");
+  assert.equal(ownsPasteSingleShortcut({ ...base, targetInOtherBoard: true }), false, "落在另一块白板不接管");
+  assert.equal(
+    ownsPasteSingleShortcut({ ...base, targetInRoot: true, editableTarget: true }),
+    true,
+    "根内输入框仍归本画板（由 isPasteSingleShortcut 的 editableTarget 拒绝）",
+  );
+});
+
 test("isMacHost：macOS 才兜底（Windows/Linux 宿主自己会派发 paste）", () => {
   assert.equal(isMacHost("MacIntel"), true);
   assert.equal(isMacHost("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"), true);
@@ -45,23 +61,96 @@ test("isMacHost：macOS 才兜底（Windows/Linux 宿主自己会派发 paste）
   assert.equal(isMacHost("Linux x86_64"), false);
 });
 
-test("readDesktopClipboardText：非 macOS / 无 Electron / 空文本返回 null（不拦截）", () => {
-  let called = 0;
-  const fakeElectronHost = (text) => ({
-    require(mod) {
-      called++;
-      assert.equal(mod, "electron");
-      return { clipboard: { readText: () => text } };
-    },
-  });
-  assert.equal(readDesktopClipboardText({ ua: "Win32", host: fakeElectronHost("hello") }), null, "Windows 不读");
-  assert.equal(called, 0, "非 macOS 连 require 都不碰");
-  assert.equal(readDesktopClipboardText({ ua: "MacIntel", host: {} }), null, "浏览器/移动端无 require");
+test("readClipboardTextForPaste：非 macOS 不读；Electron 44+ 无 clipboard 时走 navigator.clipboard 读到文本", async () => {
+  // Electron 44+ 渲染进程 require("electron") 不再暴露 clipboard（思源 3.9.1 = Electron 45）
+  const electron44Host = { require: () => ({ ipcRenderer: {}, webFrame: {} }) };
+  let navCalls = 0;
   assert.equal(
-    readDesktopClipboardText({
+    await readClipboardTextForPaste({
+      ua: "Win32",
+      clipboard: {
+        readText: async () => {
+          navCalls++;
+          return "hi";
+        },
+      },
+    }),
+    null,
+    "非 macOS 不读",
+  );
+  assert.equal(navCalls, 0, "非 macOS 连 navigator.clipboard 都不碰");
+  assert.equal(
+    await readClipboardTextForPaste({
       ua: "MacIntel",
+      clipboard: { readText: async () => "一\n二\n三" },
+      host: electron44Host,
+    }),
+    "一\n二\n三",
+    "Electron 44+ 宿主走 navigator.clipboard.readText() 读到文本",
+  );
+  assert.equal(
+    await readClipboardTextForPaste({
+      ua: "MacIntel",
+      clipboard: { readText: async () => "" },
+      host: electron44Host,
+    }),
+    null,
+    "空文本放行",
+  );
+  assert.equal(
+    await readClipboardTextForPaste({
+      ua: "MacIntel",
+      clipboard: {
+        readText: async () => {
+          throw new Error("denied");
+        },
+      },
+      host: electron44Host,
+    }),
+    null,
+    "readText 被拒且新 Electron 无 clipboard：安全返回 null",
+  );
+  assert.equal(
+    await readClipboardTextForPaste({ ua: "MacIntel", clipboard: null, host: electron44Host }),
+    null,
+    "navigator.clipboard 不存在且新 Electron 无 clipboard：返回 null",
+  );
+});
+
+test("readClipboardTextForPaste：旧 Electron（<44）clipboard 兜底；异常安全降级", async () => {
+  assert.equal(
+    await readClipboardTextForPaste({
+      ua: "MacIntel",
+      clipboard: null,
       host: {
-        require() {
+        require: (mod) => {
+          assert.equal(mod, "electron");
+          return { clipboard: { readText: () => "legacy" } };
+        },
+      },
+    }),
+    "legacy",
+    "navigator 不可用时回落到旧 Electron clipboard",
+  );
+  assert.equal(
+    await readClipboardTextForPaste({
+      ua: "MacIntel",
+      clipboard: {
+        readText: async () => {
+          throw new Error("denied");
+        },
+      },
+      host: { require: () => ({ clipboard: { readText: () => "fallback" } }) },
+    }),
+    "fallback",
+    "navigator 读取被拒时回落到旧 Electron clipboard",
+  );
+  assert.equal(
+    await readClipboardTextForPaste({
+      ua: "MacIntel",
+      clipboard: null,
+      host: {
+        require: () => {
           throw new Error("boom");
         },
       },
@@ -69,12 +158,52 @@ test("readDesktopClipboardText：非 macOS / 无 Electron / 空文本返回 null
     null,
     "require 抛错安全降级",
   );
-  assert.equal(readDesktopClipboardText({ ua: "MacIntel", host: fakeElectronHost("") }), null, "空文本放行");
-  assert.equal(
-    readDesktopClipboardText({ ua: "MacIntel", host: fakeElectronHost("一\n二\n三") }),
-    "一\n二\n三",
-    "读到文本",
-  );
+  assert.equal(await readClipboardTextForPaste({ ua: "MacIntel", clipboard: null, host: {} }), null, "无 require 返回 null");
+});
+
+test("primePasteViewport：鼠标不在画布上时补 document 级 pointermove，让 lastViewportPosition 落到 canvas", () => {
+  const calls = [];
+  class FakePointerEvent {
+    constructor(type, init) {
+      Object.assign(this, { type, ...init });
+    }
+  }
+  const prevPE = globalThis.PointerEvent;
+  globalThis.PointerEvent = FakePointerEvent;
+  try {
+    const canvas = {
+      tagName: "CANVAS",
+      getBoundingClientRect: () => ({ left: 100, top: 50, width: 400, height: 200 }),
+    };
+    const overlay = { tagName: "DIV" };
+    const doc = {
+      elementFromPoint: (x, y) => (x >= 100 && x <= 500 && y >= 50 && y <= 250 ? canvas : overlay),
+      dispatchEvent(e) {
+        calls.push(e);
+        return true;
+      },
+      defaultView: null,
+    };
+    const root = {
+      ownerDocument: doc,
+      querySelectorAll: (sel) => (sel === "canvas" ? [canvas] : []),
+      contains: (n) => n === canvas,
+    };
+    primePasteViewport(root, null);
+    assert.equal(calls.length, 1, "鼠标没在画布上：补发 pointermove");
+    assert.equal(calls[0].type, "pointermove");
+    assert.equal(calls[0].clientX, 300, "落在 canvas 中心");
+    assert.equal(calls[0].clientY, 150);
+    assert.equal(calls[0].bubbles, false, "不冒泡，不惊动 React 画布监听");
+
+    calls.length = 0;
+    primePasteViewport(root, { x: 120, y: 60 });
+    assert.equal(calls.length, 0, "鼠标本来就在本画板 canvas 上：沿用真实坐标，不再补发");
+
+    assert.doesNotThrow(() => primePasteViewport({ ownerDocument: {} }, null), "无 DOM 能力的环境不抛");
+  } finally {
+    globalThis.PointerEvent = prevPE;
+  }
 });
 
 test("dispatchSingleTextPaste：先 keydown(⌘⇧V) 再 paste(text/plain)，目标在 Excalidraw 容器内", () => {

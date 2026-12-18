@@ -156,14 +156,23 @@ test("契约·保存入口：☰ 无保存项（第二十一轮），⌘/Ctrl+S 
 
 test("契约·macOS ⌘⇧V 粘贴为单个元素兜底（2026-12-18）", () => {
   // 宿主事实：macOS Electron 编辑菜单没有绑 Cmd+Shift+V，Excalidraw 收不到原生 paste 事件。
-  // 插件在 window 捕获阶段用 Electron 同步剪贴板兜底，合成 keydown+paste 交还原生逻辑。
+  // Electron 44+ 渲染进程已移除 clipboard 模块（思源 3.9.1 = Electron 45），必须走
+  // navigator.clipboard.readText() 异步读取，再合成 keydown+paste 交还原生逻辑。
+  const PASTE = stripComments(src("studio/paste-single.ts"));
   assert.match(APP, /from "\.\/paste-single\.ts"/, "兜底逻辑独立成 paste-single.ts");
-  assert.match(APP, /if \(!event\.isTrusted\) return;/, "只拦可信事件：合成事件不会二次进入自身");
+  assert.match(APP, /if \(!event\.isTrusted \|\| event\.repeat\) return;/, "只拦可信非重复事件：合成事件不会二次进入自身");
+  assert.match(APP, /if \(!isMacHost\(\)\) return;/, "非 macOS 放行（宿主自己派发 paste）");
   assert.match(APP, /isPasteSingleShortcut\(\{/, "快捷键判定走纯函数（单测覆盖）");
+  assert.match(APP, /ownsPasteSingleShortcut\(\{/, "归属判定走 ownsPasteSingleShortcut：焦点在 body（autoFocus=false）也要接管");
+  assert.match(APP, /targetInOtherBoard/, "落在另一块白板不抢");
+  assert.match(APP, /rootVisible/, "后台隐藏页签不抢");
   assert.match(APP, /presenting: presentingRef\.current/, "放映中不接管");
-  assert.match(APP, /const text = readDesktopClipboardText\(\);/, "同步读剪贴板文本");
-  assert.match(APP, /if \(text === null\) return;/, "无文本/非 macOS/非桌面端放行，不吞按键");
-  assert.match(APP, /dispatchSingleTextPaste\(el, text\)/, "合成 keydown+paste 交还 Excalidraw 原生粘贴");
+  assert.match(PASTE, /\(navigator[^)]*\)\.clipboard/, "必须走 navigator.clipboard.readText()（Electron 44+ 渲染进程没有 clipboard 模块）");
+  assert.match(APP, /void readClipboardTextForPaste\(\)\.then\(/, "异步读剪贴板文本");
+  assert.match(APP, /if \(text === null\) return;/, "无文本/读取失败不粘贴");
+  assert.match(APP, /dispatchSingleTextPaste\(root, text, pointer\)/, "合成 keydown+paste 交还 Excalidraw 原生粘贴");
+  assert.match(APP, /addEventListener\("pointermove", onPointerMove, true\)/, "跟踪鼠标坐标（粘贴落点跟鼠标）");
+  assert.match(PASTE, /primePasteViewport/, "合成 paste 前校准 lastViewportPosition（否则 Excalidraw 静默丢弃）");
 });
 
 test("契约·新建链路（第二十一轮文件先行）：命名 → 建空文件 → 带着路径进画布", () => {
