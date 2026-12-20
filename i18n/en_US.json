@@ -691,5 +691,6 @@
   "统一尺寸基准": "Uniform size base",
   "首个选中的形状（先选谁就统一成谁）": "First selected shape (match whichever you picked first)",
   "选区里最大的宽高（原行为）": "Largest width/height in selection (original behavior)",
-  "选区里最小的宽高": "Smallest width/height in selection"
+  "选区里最小的宽高": "Smallest width/height in selection",
+  "白板已保存，但插入文档失败：{msg}": "Whiteboard saved, but inserting it into the document failed: {msg}"
 }

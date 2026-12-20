@@ -47,6 +47,7 @@ import type { StudioTabHost, StudioTabSession } from "./studio/tab";
 // 本模块只建壳，attachStudioTab 仍从引擎 chunk 里取。
 import { createMobileStudioShell, isMobileFrontend, type MobileStudioShell } from "./studio/mobile-studio";
 import type { BoardActions } from "./studio/board-actions";
+import { boardEmbedMarkdown, isEmptyBlockKramdown, pendingPathsForDoc, protyleDocAnchor, type SlashDocAnchor } from "./slash-insert.ts";
 import {
   backupChainOf,
   fileNameOf,
@@ -186,6 +187,18 @@ function siyuanMenu(): { addItem: (item: IMenu) => unknown } | null {
   return menus?.menu ?? null;
 }
 
+/** 内核 JSON API：HTTP 200 但 code!==0 也算失败（与 doc.ts 的 kernelJson 同一口径） */
+async function kernelPost<T = unknown>(api: string, body: unknown): Promise<T> {
+  const res = await fetch(api, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => null)) as { code?: number; msg?: string; data?: T } | null;
+  if (!res.ok || !json || json.code !== 0) throw new Error(json?.msg || `${api} HTTP ${res.status}`);
+  return json.data as T;
+}
+
 export default class ExcaliStudioPlugin extends Plugin {
   /** 开着的白板页签：Custom 实例 → 会话（init 建、destroy 拆） */
   private tabs = new Map<Custom, StudioTabSession>();
@@ -219,6 +232,10 @@ export default class ExcaliStudioPlugin extends Plugin {
    * 重扫时顺手断开已脱离文档的 observer，onunload 全量断开。 */
   private boardObservers = new Map<Element, MutationObserver>();
   private boardRescanTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 2026-12-20：斜杠「白板」待插入登记——白板 dataPath → 原文档锚点（关闭画布或回到原文档即消费一次） */
+  private slashPending = new Map<string, SlashDocAnchor>();
+  /** 插件卸载/重载中：关页签是清场，不触发「画完自动插入」 */
+  private unloading = false;
   /* 第二十六轮 T3：引擎懒加载——首次开画板页签才装载 engine.js，插件启动不再解析
    * 8MB 级 vendor。装载方式见 loadEngineModule（不能直接 require("./engine.js")，
    * 思源的插件 require 解析不了相对路径）。 */
@@ -372,14 +389,17 @@ export default class ExcaliStudioPlugin extends Plugin {
 
     /* 斜杠命令：敲 / 后选「白板」。
        html 结构照抄思源内置项（b3-list-item__first > __graphic + __text），
-       写成别的结构菜单里就是一行空白。 */
+       写成别的结构菜单里就是一行空白。
+       2026-12-20：进画布前先记下文档锚点（原文档 + 斜杠所在块），关闭画布页签或
+       回到原文档页签（任一先发生）时把白板图插回锚点后；拿不到锚点就退回纯开画布。 */
     this.protyleSlash.push({
       id: "excaliStudio",
       filter: ["白板", "画板", "excali", "excalidraw", "whiteboard", "bb", "hb"],
       html: slashItemHtml(t("白板")),
       callback: (protyle: Protyle) => {
+        const anchor = protyleDocAnchor(protyle);
         this.clearSlashHint(protyle);
-        void this.openNew();
+        void this.openNew({ insertInto: anchor });
       },
     });
 
@@ -451,6 +471,8 @@ export default class ExcaliStudioPlugin extends Plugin {
     this.registerAgentCapabilities();
     // 2026-10-25 交互框（B2）：文档内白板图片块的悬停 ↗ / 徽标 / 图片右键
     this.registerBoardDecorations();
+    // 2026-12-20：回到斜杠触发的那篇文档时，消费待插入的白板图
+    this.watchSlashInsertReturn();
     void this.refreshBoardLib();
     // S3：首次启用把内置脚本写进工作空间（已存在则跳过；异步不阻塞 onload）
     void installBuiltinScripts()
@@ -480,6 +502,9 @@ export default class ExcaliStudioPlugin extends Plugin {
   }
 
   onunload() {
+    // 2026-12-20：卸载时关页签是清场动作，不能把待插入的白板图插进文档
+    this.unloading = true;
+    this.slashPending.clear();
     const open = [...this.tabs.values()];
     open.forEach((s) => s.tab.close());
     this.tabs.clear();
@@ -923,11 +948,16 @@ export default class ExcaliStudioPlugin extends Plugin {
       },
       // 思源按 model.destroy() 调用，this 就是 Custom 实例：拆 React 树并出账
       destroy: function (this: Custom) {
+        const session = plugin.tabs.get(this);
+        const closedPath = typeof session?.data.dataPath === "string" ? session.data.dataPath : null;
         plugin.tabs.get(this)?.dispose();
         plugin.tabs.delete(this);
         plugin.boardActions.delete(this);
         if (plugin.activeCustom === this) plugin.activeCustom = null;
         plugin.dockRefresh?.();
+        // 2026-12-20：斜杠「白板」开的画布被关掉 → 把白板图插回原文档（在 dispose 之后：
+        // 关页签链路的 flush 已落完盘；卸载清场由 unloading 闸挡住）
+        if (closedPath) plugin.triggerSlashInsert(closedPath);
       },
     });
   }
@@ -2367,11 +2397,14 @@ export default class ExcaliStudioPlugin extends Plugin {
       onDispose: () => {
         const custom = holder.custom;
         if (!custom) return;
+        const closedPath = this.tabs.get(custom)?.data.dataPath ?? data.dataPath;
         this.tabs.delete(custom);
         this.boardActions.delete(custom);
         this.onloadRan.delete(custom);
         if (this.activeCustom === custom) this.activeCustom = null;
         this.dockRefresh?.();
+        // 2026-12-20：移动端全屏画布关闭时同样把斜杠「白板」的白板图插回原文档
+        if (closedPath) this.triggerSlashInsert(closedPath);
       },
     });
     const custom = shell.custom;
@@ -2687,6 +2720,105 @@ export default class ExcaliStudioPlugin extends Plugin {
     });
   }
 
+  /**
+   * 2026-12-20：斜杠「白板」→ 画布关闭或回到原文档时自动插图。
+   * 回到原文档的判定走宿主事件（switch-protyle / click-editorcontent 的
+   * protyle.block.rootID），与具体页签 DOM 无关；画布页签被关闭则由
+   * registerStudioTab.destroy 那条路兜底。两条路都只消费一次登记。
+   */
+  private watchSlashInsertReturn(): void {
+    const check = (
+      protyle: { block?: { rootID?: unknown }; wysiwyg?: { element?: unknown } } | null | undefined,
+    ): void => {
+      const docId = protyle?.block?.rootID;
+      if (typeof docId !== "string" || !docId) return;
+      // 后台/隐藏页签里的编辑器不算「回到原文档」：事件偶发滞后时别在画布还开着就提前插入
+      const el = protyle?.wysiwyg?.element;
+      if (el instanceof Element && typeof el.getClientRects === "function" && el.getClientRects().length === 0) return;
+      for (const path of pendingPathsForDoc(this.slashPending, docId)) {
+        this.triggerSlashInsert(path);
+      }
+    };
+    this.eventBus.on("switch-protyle", ({ detail }) => check(detail?.protyle));
+    this.eventBus.on("click-editorcontent", ({ detail }) => check(detail?.protyle));
+  }
+
+  /** 取出并消费一条待插入登记（重复触发/卸载清场时直接忽略） */
+  private triggerSlashInsert(dataPath: string): void {
+    if (this.unloading) return;
+    const key = toDataPath(dataPath);
+    const anchor = this.slashPending.get(key);
+    if (!anchor) return;
+    this.slashPending.delete(key);
+    void this.insertBoardIntoDoc(key, anchor);
+  }
+
+  /**
+   * 把白板图插回原文档的锚点块：
+   * - 页签还开着先 flush（等正在防抖/正在画的那一笔落进 SVG，预览图才跟场景一致）
+   * - 斜杠文本被清掉后锚点块通常是空段落 → updateBlock 原地变成图块（不留空行）
+   * - 锚点块还有内容 → insertBlock 插在它后面（previousID）
+   * 失败只 toast 提示，不动已经保存好的白板文件。
+   */
+  private async insertBoardIntoDoc(boardPath: string, anchor: SlashDocAnchor): Promise<void> {
+    if (this.unloading) return;
+    const savedPath = toDataPath(boardPath);
+    const name = fileNameOf(savedPath);
+    try {
+      for (const [custom, s] of this.tabs) {
+        if (s.data.dataPath !== savedPath) continue;
+        try {
+          await this.boardActions.get(custom)?.flush();
+        } catch {
+          // 冲刷失败仍用已落盘内容插入，画布会自行提示保存失败
+        }
+      }
+      if (this.unloading) return;
+      const markdown = boardEmbedMarkdown(toAssetRef(savedPath));
+      let emptyAnchor = false;
+      try {
+        const info = await kernelPost<{ kramdown?: unknown } | string>("/api/block/getBlockKramdown", {
+          id: anchor.blockId,
+        });
+        const kramdown = typeof info === "string" ? info : info?.kramdown;
+        emptyAnchor = typeof kramdown === "string" && isEmptyBlockKramdown(kramdown);
+      } catch {
+        emptyAnchor = false;
+      }
+      if (emptyAnchor) {
+        await kernelPost("/api/block/updateBlock", {
+          dataType: "markdown",
+          data: markdown,
+          id: anchor.blockId,
+        });
+      } else {
+        await kernelPost("/api/block/insertBlock", {
+          dataType: "markdown",
+          data: markdown,
+          previousID: anchor.blockId,
+          nextID: "",
+          parentID: "",
+        });
+      }
+      // 原文档当前就在前台：立即补一轮装饰（↗ 徽标不等下一次事件重扫）
+      const active = activeProtyle();
+      if (active?.block?.rootID === anchor.docId) {
+        const el = active.wysiwyg?.element;
+        if (el instanceof Element && el.isConnected) {
+          this.observeBoardDom(el);
+          this.decorateProtyle(el);
+        }
+      }
+      showMessage(t("已插入白板：{name}", { name }), 3000);
+    } catch (e) {
+      showMessage(
+        t("白板已保存，但插入文档失败：{msg}", { msg: e instanceof Error ? e.message : String(e) }),
+        7000,
+        "error",
+      );
+    }
+  }
+
   /** 对单个编辑器跑一轮装饰扫描（加腿 + 清扫腿） */
   private decorateProtyle(el: Element): void {
     decorateBoardBlocks(el, {
@@ -2862,6 +2994,8 @@ export default class ExcaliStudioPlugin extends Plugin {
       () => {
         void (async () => {
           try {
+            // 2026-12-20：删除前摘掉待插入登记——closeForDelete 会走 destroy，别把已删的白板插进文档
+            this.slashPending.delete(toDataPath(item.dataPath));
             for (const s of [...this.tabs.values()]) {
               if (s.data.dataPath === item.dataPath) s.closeForDelete();
             }
@@ -2993,12 +3127,15 @@ export default class ExcaliStudioPlugin extends Plugin {
    * 空 scene 文件并即时进库 → 开页签。此后的每一笔由画板侧防抖自动保存带走，
    * 用户再也不需要惦记「保存」。三个入口（dock ＋/顶栏右键/斜杠与命令）全走这里。
    */
-  private async openNew(): Promise<void> {
+  private async openNew(options?: { insertInto?: SlashDocAnchor | null }): Promise<void> {
     const name = await this.promptFileName(t("未命名白板"), t("新建白板"));
     if (!name) return;
     try {
       const { path } = await this.createBoardFile(name);
+      // 2026-12-20：先开画布页签再挂待插入登记——免得开页签过程中偶发的
+      // switch-protyle/click-editorcontent 提前把登记消费掉
       await this.openStudioTab(path);
+      if (options?.insertInto) this.slashPending.set(toDataPath(path), options.insertInto);
     } catch (e) {
       showMessage(t("创建白板失败：{msg}", { msg: e instanceof Error ? e.message : String(e) }), 7000, "error");
     }
@@ -3103,6 +3240,12 @@ export default class ExcaliStudioPlugin extends Plugin {
     // 2026-12-15：文档里插入白板的图片引用（![](assets/excali/old.svg)）随改名跟到新路径；
     // 否则重开文档点图片还是按旧路径打开 →「file does not exist」
     await relinkAssetRefs(oldData, saved);
+    // 2026-12-20：斜杠「白板」还挂着待插入登记时，白板改名要跟着挪键，否则插图会找不到文件
+    const pendingAnchor = this.slashPending.get(toDataPath(oldData));
+    if (pendingAnchor) {
+      this.slashPending.delete(toDataPath(oldData));
+      this.slashPending.set(toDataPath(saved), pendingAnchor);
+    }
     void this.refreshBoardLib();
     // 最近列表：新路径置顶、旧路径移除（会话表里的 data.dataPath 由页签侧 wrapper 更新）
     this.recent = [saved, ...this.recent.filter((p) => p !== oldData && p !== saved)];
